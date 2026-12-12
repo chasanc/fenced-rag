@@ -7,3 +7,4 @@ node_modules/
 .next/
 evals/results/*.tmp
 .plan/
+.claude/Dev10x/

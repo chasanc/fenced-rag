@@ -1,12 +1,23 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
 
-from app.db import connect
+from fastapi import FastAPI, Request
 
-app = FastAPI(title="fenced-rag")
+from app.db import make_pool
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.pool = make_pool()
+    await app.state.pool.open()
+    yield
+    await app.state.pool.close()
+
+
+app = FastAPI(title="fenced-rag", lifespan=lifespan)
 
 
 @app.get("/health")
-def health() -> dict:
-    with connect() as conn:
-        conn.execute("SELECT 1")
+async def health(request: Request) -> dict:
+    async with request.app.state.pool.connection() as conn:
+        await conn.execute("SELECT 1")
     return {"ok": True}

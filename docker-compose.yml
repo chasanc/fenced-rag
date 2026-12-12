@@ -1,25 +1,29 @@
+# All settings come from the root .env (copy .env.example). Compose reads it for ${...}.
 services:
   db:
     image: pgvector/pgvector:pg17
     environment:
-      POSTGRES_USER: rag
-      POSTGRES_PASSWORD: rag
-      POSTGRES_DB: rag
-    ports: ["5432:5432"]
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rag"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 3s
       retries: 20
 
   backend:
     build: ./backend
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false # DB vars are still enforced by the ${...:?} guards above
     environment:
-      DATABASE_URL: postgresql://rag:rag@db:5432/rag
+      # Overrides the host-side DATABASE_URL from .env: inside compose the DB host is `db`.
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       SOURCES_DIR: /sources
     volumes: ["./sources:/sources:ro"]
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     depends_on:
       db: { condition: service_healthy }
 
