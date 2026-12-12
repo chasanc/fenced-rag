@@ -31,7 +31,15 @@ def parse(path: Path) -> list[Section]:
         text = tree.body.text(separator="\n", strip=True) if tree.body else ""
         return [(None, text)] if text else []
     if ext == ".docx":
-        text = "\n".join(p.text for p in Document(path).paragraphs if p.text.strip())
+        doc = Document(path)
+        # iter_inner_content keeps paragraphs and tables in document order; table rows become " | " lines.
+        lines = [
+            b.text
+            if hasattr(b, "text")
+            else "\n".join(" | ".join(c.text.strip() for c in r.cells) for r in b.rows)
+            for b in doc.iter_inner_content()
+        ]
+        text = "\n".join(line for line in lines if line.strip())
         return [(None, text)] if text else []
     if ext in (".md", ".txt"):
         text = path.read_text(errors="replace").strip()

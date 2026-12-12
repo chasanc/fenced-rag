@@ -37,6 +37,19 @@ def test_parse_docx(tmp_path):
     assert parse(tmp_path / "c.docx") == [(None, "First para")]
 
 
+def test_parse_docx_keeps_tables_in_order(tmp_path):
+    d = Document()
+    d.add_paragraph("Before")
+    t = d.add_table(rows=2, cols=2)
+    for cell, s in zip(t._cells, ["Level", "Who", "Standard", "All"]):
+        cell.text = s
+    d.add_paragraph("After")
+    d.save(tmp_path / "t.docx")
+    assert parse(tmp_path / "t.docx") == [
+        (None, "Before\nLevel | Who\nStandard | All\nAfter")
+    ]
+
+
 def test_parse_pdf_keeps_page_numbers(tmp_path):
     c = canvas.Canvas(str(tmp_path / "d.pdf"))
     c.drawString(100, 700, "page one")
