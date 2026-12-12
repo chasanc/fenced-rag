@@ -12,8 +12,11 @@ class Embedder:
         self._model = TextEmbedding(model, cache_dir=cache_dir)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        # passage_embed = the document side of asymmetric models; queries use query_embed (step 3).
+        # passage_embed = the document side of asymmetric models; queries use embed_query.
         return [v.tolist() for v in self._model.passage_embed(texts, batch_size=32)]
+
+    def embed_query(self, text: str) -> list[float]:
+        return next(iter(self._model.query_embed(text))).tolist()
 
 
 def load_embedder() -> Embedder:

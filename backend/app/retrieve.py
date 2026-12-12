@@ -1,0 +1,107 @@
+"""Hybrid retrieval: pgvector cosine + tsvector, fused with Reciprocal Rank Fusion."""
+
+import os
+from dataclasses import dataclass
+
+from psycopg_pool import AsyncConnectionPool
+
+from app.db import FTS_CONFIG
+
+RRF_K = 60
+EF_SEARCH = 80
+# Refuse when the best vector hit is less similar than this. A starting guess for bge-small: tune with the evals.
+DEFAULT_MIN_SCORE = 0.5
+
+
+@dataclass
+class Chunk:
+    id: str
+    doc_id: str
+    title: str
+    page: int | None
+    text: str
+    score: float  # RRF score, only meaningful for ordering
+    similarity: float | None  # cosine similarity; None if only the keyword leg found it
+
+
+@dataclass
+class Retrieval:
+    chunks: list[Chunk]
+    best_similarity: (
+        float | None
+    )  # best vector hit, the number the threshold is applied to
+    refusal: (
+        str | None
+    )  # None, "no_hits" or "low_score": step 4 refuses without an LLM call
+
+
+def min_score() -> float:
+    return float(os.environ.get("RETRIEVE_MIN_SCORE", DEFAULT_MIN_SCORE))
+
+
+def rrf(*rankings: list[str], k: int = RRF_K) -> list[tuple[str, float]]:
+    """Each ranking is ids best-first. Returns (id, fused score), best first; ties keep first-seen order."""
+    scores: dict[str, float] = {}
+    for ranking in rankings:
+        for rank, id_ in enumerate(ranking, start=1):
+            scores[id_] = scores.get(id_, 0.0) + 1.0 / (k + rank)
+    return sorted(scores.items(), key=lambda kv: -kv[1])
+
+
+def refusal(best_similarity: float | None, threshold: float) -> str | None:
+    if best_similarity is None:
+        return "no_hits"
+    return "low_score" if best_similarity < threshold else None
+
+
+# The inner query limits on chunks alone so the HNSW / GIN index drives it; titles are joined after.
+_VEC = """
+SELECT c.id, c.doc_id, d.title, c.page, c.text, c.sim
+FROM (SELECT id, doc_id, page, text, 1 - (embedding <=> %(q)s::vector) AS sim
+      FROM chunks WHERE collection = ANY(%(coll)s)
+      ORDER BY embedding <=> %(q)s::vector LIMIT %(n)s) c
+JOIN documents d ON d.id = c.doc_id
+ORDER BY c.sim DESC
+"""
+_FTS = """
+SELECT c.id, c.doc_id, d.title, c.page, c.text, NULL::float8
+FROM (SELECT id, doc_id, page, text, ts_rank_cd(tsv, query) AS rank
+      FROM chunks, websearch_to_tsquery(%(fts)s::regconfig, %(text)s) query
+      WHERE collection = ANY(%(coll)s) AND tsv @@ query
+      ORDER BY rank DESC LIMIT %(n)s) c
+JOIN documents d ON d.id = c.doc_id
+ORDER BY c.rank DESC
+"""
+
+
+async def search(
+    pool: AsyncConnectionPool,
+    vector: list[float],
+    text: str,
+    allowed: list[str],
+    k: int = 5,
+    threshold: float | None = None,
+) -> Retrieval:
+    if not allowed:
+        return Retrieval([], None, "no_hits")
+    params = {"q": str(vector), "text": text, "fts": FTS_CONFIG, "coll": allowed, "n": 4 * k}
+    async with pool.connection() as conn, conn.transaction():
+        # Transaction-local (set_config(..., true) = SET LOCAL): the pool is shared and Neon pools per transaction.
+        # strict_order keeps the best hit exactly the nearest one, which the threshold relies on.
+        await conn.execute(
+            "SELECT set_config('hnsw.ef_search', %s, true)", (str(EF_SEARCH),)
+        )
+        await conn.execute(
+            "SELECT set_config('hnsw.iterative_scan', 'strict_order', true)"
+        )
+        vec_rows = await (await conn.execute(_VEC, params)).fetchall()
+        fts_rows = await (await conn.execute(_FTS, params)).fetchall()
+    rows = {r[0]: r for r in fts_rows} | {
+        r[0]: r for r in vec_rows
+    }  # vector rows carry the similarity
+    fused = rrf([r[0] for r in vec_rows], [r[0] for r in fts_rows])[:k]
+    chunks = [Chunk(*rows[id_][:5], score, rows[id_][5]) for id_, score in fused]
+    best = vec_rows[0][5] if vec_rows else None
+    return Retrieval(
+        chunks, best, refusal(best, threshold if threshold is not None else min_score())
+    )
