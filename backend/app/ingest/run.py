@@ -29,6 +29,11 @@ def collection_of(rel: Path) -> str:
     )
 
 
+def display_name_of(rel: Path) -> str:
+    """The original first-folder name, cut to the display_name CHECK (1..100); top-level files: 'Default'."""
+    return rel.parts[0][:100] if len(rel.parts) > 1 else "Default"
+
+
 def scan(root: Path) -> dict[str, Path]:
     """rel posix path -> relative Path, supported types only."""
     return {
@@ -72,7 +77,7 @@ def ingest_file(conn, embedder, root: Path, rel: Path, sha: str) -> int:
     with conn.transaction():
         conn.execute(
             "INSERT INTO collections (name, display_name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-            (coll, coll),
+            (coll, display_name_of(rel)),
         )
         conn.execute(
             "INSERT INTO documents (id, path, title, mime, collection, sha256, size_bytes)"

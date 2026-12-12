@@ -87,12 +87,13 @@ async def search(
     params = {"q": str(vector), "text": text, "fts": FTS_CONFIG, "coll": allowed, "n": 4 * k}
     async with pool.connection() as conn, conn.transaction():
         # Transaction-local (set_config(..., true) = SET LOCAL): the pool is shared and Neon pools per transaction.
-        # strict_order keeps the best hit exactly the nearest one, which the threshold relies on.
+        # relaxed_order may return rows slightly out of order; _VEC re-sorts them in its outer query (the
+        # LIMIT subquery is not flattened), so the top hit is the closest among the returned rows.
         await conn.execute(
             "SELECT set_config('hnsw.ef_search', %s, true)", (str(EF_SEARCH),)
         )
         await conn.execute(
-            "SELECT set_config('hnsw.iterative_scan', 'strict_order', true)"
+            "SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)"
         )
         vec_rows = await (await conn.execute(_VEC, params)).fetchall()
         fts_rows = await (await conn.execute(_FTS, params)).fetchall()

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.ingest.run import collection_of, diff, doc_id, scan
+from app.ingest.run import collection_of, diff, display_name_of, doc_id, scan
 
 
 def test_doc_id_depends_only_on_relative_path():
@@ -14,6 +14,12 @@ def test_collection_from_first_folder():
     assert collection_of(Path("hr/policies/leave.md")) == "hr"
     assert collection_of(Path("My Docs!/a.md")) == "my-docs"
     assert collection_of(Path("!!!/a.md")) == "default"
+
+
+def test_display_name_is_original_folder_truncated():
+    assert display_name_of(Path("top.md")) == "Default"
+    assert display_name_of(Path("My Docs!/a.md")) == "My Docs!"
+    assert display_name_of(Path(f"{'x' * 150}/a.md")) == "x" * 100
 
 
 def test_scan_skips_unsupported_types(tmp_path):
