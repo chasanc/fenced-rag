@@ -1,12 +1,16 @@
-# All settings come from the root .env (copy .env.example). Compose reads it for ${...}.
+# All settings come from the root .env (copy .env.example, or `make env`). Compose reads it for ${...}.
+# Default stack = `make up` (this file + docker-compose.realdb.yml: your own Postgres on an external network).
+# `make up-local` uses the throwaway `db` service below instead.
 services:
   db:
+    profiles: ["localdb"]
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
-    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env} # read by `make up-local` (bootstrap)
+    ports: ["127.0.0.1:${DB_PORT:-5433}:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
@@ -19,13 +23,13 @@ services:
       - path: .env
         required: false # DB vars are still enforced by the ${...:?} guards above
     environment:
-      # Overrides the host-side DATABASE_URL from .env: inside compose the DB host is `db`.
+      # Override the host-side URLs from .env: inside compose the DB host is `db`
+      # (docker-compose.realdb.yml swaps it for postgres_db). No depends_on: the db profile may be off.
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      APP_DATABASE_URL: postgresql://rag_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB}
       SOURCES_DIR: /sources
     volumes: ["./sources:/sources:ro"]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
-    depends_on:
-      db: { condition: service_healthy }
 
 volumes:
   pgdata:

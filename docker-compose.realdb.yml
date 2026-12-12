@@ -1,0 +1,13 @@
+# Override for `make up`: reach your existing Postgres container over its compose network.
+# The network must exist when `up` runs (check `docker network ls`).
+services:
+  backend:
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres_db:5432/${POSTGRES_DB}
+      APP_DATABASE_URL: postgresql://rag_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres_db:5432/${POSTGRES_DB}
+    networks: [realdb]
+
+networks:
+  realdb:
+    name: ${DB_NETWORK:-postgresql_default}
+    external: true

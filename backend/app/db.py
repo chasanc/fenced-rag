@@ -5,10 +5,13 @@ import psycopg
 from psycopg_pool import AsyncConnectionPool
 
 SCHEMA = Path(__file__).parent / "store" / "schema.sql"
+# Bump on any change to schema.sql: IF NOT EXISTS never alters an existing table.
+SCHEMA_VERSION = 1
+FTS_CONFIG = "english"
 
 
 def connect() -> psycopg.Connection:
-    """Sync connection for CLIs (ingest). The API uses the async pool instead."""
+    """Sync owner connection for CLIs (ingest), direct (non-pooled) URL."""
     return psycopg.connect(os.environ["DATABASE_URL"], autocommit=True)
 
 
@@ -16,22 +19,58 @@ def make_pool() -> AsyncConnectionPool:
     # Connections are held only for queries, never while waiting on the LLM, so a small pool
     # serves many concurrent requests. Opened/closed in the API lifespan.
     return AsyncConnectionPool(
-        os.environ["DATABASE_URL"],
-        min_size=2,
-        max_size=10,
-        kwargs={"autocommit": True},
+        os.environ["APP_DATABASE_URL"],
+        min_size=int(os.environ.get("DB_POOL_MIN", 2)),
+        max_size=int(os.environ.get("DB_POOL_MAX", 10)),
+        # prepare_threshold=None: server-side prepared statements break behind PgBouncer (Neon pooler).
+        kwargs={"autocommit": True, "prepare_threshold": None},
         open=False,
     )
 
 
+def _mismatch(key: str, found: str, want: str) -> RuntimeError:
+    return RuntimeError(
+        f"{key}: database has {found}, code expects {want}; drop and recreate "
+        "the rag database (see bootstrap.sql), then run `make ingest`"
+    )
+
+
 def init_schema(conn: psycopg.Connection, model: str, dim: int) -> None:
-    """Create tables; refuse to run if the stored embedder differs (vectors would be garbage)."""
-    conn.execute(SCHEMA.read_text().replace("{dim}", str(dim)))
-    row = conn.execute("SELECT value FROM meta WHERE key = 'embedder'").fetchone()
-    want = f"{model}:{dim}"
-    if row is None:
-        conn.execute("INSERT INTO meta VALUES ('embedder', %s)", (want,))
-    elif row[0] != want:
-        raise RuntimeError(
-            f"index was built with {row[0]}, now configured {want}; re-ingest with --rebuild"
+    """Create tables (owner role); refuse to run on a different schema version or embedder."""
+    if conn.execute("SELECT to_regclass('meta')").fetchone()[0]:
+        row = conn.execute(
+            "SELECT value FROM meta WHERE key = 'schema_version'"
+        ).fetchone()
+        if row and row[0] != str(SCHEMA_VERSION):  # before any DDL
+            raise _mismatch("schema_version", row[0], str(SCHEMA_VERSION))
+    sql = SCHEMA.read_text().replace("{dim}", str(dim)).replace("{fts}", FTS_CONFIG)
+    conn.execute(sql)
+    wanted = {
+        "schema_version": str(SCHEMA_VERSION),
+        "embedder": f"{model}:{dim}",
+        "fts_config": FTS_CONFIG,
+    }
+    for key, want in wanted.items():
+        conn.execute(
+            "INSERT INTO meta VALUES (%s, %s) ON CONFLICT DO NOTHING", (key, want)
         )
+        found = conn.execute(
+            "SELECT value FROM meta WHERE key = %s", (key,)
+        ).fetchone()[0]
+        if found != want:
+            raise _mismatch(key, found, want)
+
+
+async def verify_schema(pool: AsyncConnectionPool) -> None:
+    """Read-only startup check for the API (rag_app); never runs DDL."""
+    async with pool.connection() as conn:
+        try:
+            cur = await conn.execute(
+                "SELECT value FROM meta WHERE key = 'schema_version'"
+            )
+            row = await cur.fetchone()
+        except psycopg.errors.UndefinedTable:
+            row = None
+    found = row[0] if row else "none"
+    if found != str(SCHEMA_VERSION):
+        raise _mismatch("schema_version", found, str(SCHEMA_VERSION))

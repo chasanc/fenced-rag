@@ -2,13 +2,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 
-from app.db import make_pool
+from app.db import make_pool, verify_schema
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.pool = make_pool()
     await app.state.pool.open()
+    await verify_schema(app.state.pool)
     yield
     await app.state.pool.close()
 

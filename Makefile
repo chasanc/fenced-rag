@@ -1,10 +1,35 @@
-.PHONY: up down test
+.PHONY: up up-local down test ingest env
 
+REALDB = -f docker-compose.yml -f docker-compose.realdb.yml
+
+# Backend against your own Postgres (external network, see docker-compose.realdb.yml).
 up:
-	docker compose up --build -d
+	docker compose $(REALDB) up --build -d
+
+# Backend + throwaway pgvector container, bootstrapped with the same file you run by hand on a real server
+# (copied in, not bind-mounted: Docker Desktop may not share this folder). Idempotent.
+up-local:
+	docker compose --profile localdb up -d --wait db
+	docker compose cp backend/app/store/bootstrap.sql db:/tmp/bootstrap.sql
+	docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d postgres -v owner_pw="$$POSTGRES_PASSWORD" -v app_pw="$$APP_DB_PASSWORD" -f /tmp/bootstrap.sql'
+	docker compose --profile localdb up --build -d
 
 down:
-	docker compose down
+	docker compose --profile localdb down
 
 test:
 	cd backend && uv run pytest -q
+
+# Host-side run: reads the owner DATABASE_URL from .env.
+ingest:
+	cd backend && uv run --env-file ../.env python -m app.ingest.run
+
+# Fresh .env from .env.example with generated secrets. ANTHROPIC_API_KEY and ADMIN_PASSWORD_HASH stay blank.
+env:
+	@test ! -e .env || { echo ".env exists, refusing to overwrite" >&2; exit 1; }
+	@pg=$$(openssl rand -hex 32); app=$$(openssl rand -hex 32); \
+	sed -e "s|change-me-postgres|$$pg|g" -e "s|change-me-app|$$app|g" \
+	  -e "s|^IP_HASH_KEY=.*|IP_HASH_KEY=$$(openssl rand -hex 32)|" \
+	  -e "s|^CRON_SECRET=.*|CRON_SECRET=$$(openssl rand -hex 32)|" \
+	  .env.example > .env
+	@echo "wrote .env; add ANTHROPIC_API_KEY and ADMIN_PASSWORD_HASH yourself"
