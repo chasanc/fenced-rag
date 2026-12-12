@@ -1,0 +1,133 @@
+"""Incremental ingest: python -m app.ingest.run (owner DATABASE_URL, direct)."""
+
+import hashlib
+import os
+import re
+import sys
+from pathlib import Path
+
+from app.db import connect, init_schema
+from app.ingest.chunk import chunk
+from app.ingest.embed import load_embedder
+from app.ingest.parsers import MIME, parse
+
+
+def _h16(*parts: str) -> str:
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+
+
+def doc_id(rel: Path) -> str:
+    return _h16(rel.as_posix())
+
+
+def collection_of(rel: Path) -> str:
+    """First folder under SOURCES_DIR, slugged to fit collections.name; top-level files go to 'default'."""
+    if len(rel.parts) < 2:
+        return "default"
+    return (
+        re.sub(r"[^a-z0-9_-]+", "-", rel.parts[0].lower()).strip("-")[:63] or "default"
+    )
+
+
+def scan(root: Path) -> dict[str, Path]:
+    """rel posix path -> relative Path, supported types only."""
+    return {
+        (rel := p.relative_to(root)).as_posix(): rel
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and p.suffix.lower() in MIME
+    }
+
+
+def file_sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def diff(found: dict[str, str], stored: dict[str, str]):
+    """found/stored: rel path -> sha256. Returns (new, changed, unchanged, removed) path lists."""
+    new = [p for p in found if p not in stored]
+    changed = [p for p in found if p in stored and found[p] != stored[p]]
+    same = [p for p in found if p in stored and found[p] == stored[p]]
+    removed = [p for p in stored if p not in found]
+    return new, changed, same, removed
+
+
+def _vec(v: list[float]) -> str:
+    return str(v)  # '[0.1, 0.2]' casts to vector
+
+
+def ingest_file(conn, embedder, root: Path, rel: Path, sha: str) -> int:
+    path = root / rel
+    did, coll = doc_id(rel), collection_of(rel)
+    pieces = [(page, t) for page, text in parse(path) for t in chunk(text)]
+    vectors = (
+        embedder.embed([t for _, t in pieces]) if pieces else []
+    )  # outside the transaction
+    seen: dict[str, int] = {}
+    rows = []
+    for ord_, ((page, text), vec) in enumerate(zip(pieces, vectors)):
+        dup = seen[text] = (
+            seen.get(text, -1) + 1
+        )  # identical text in one doc still gets a unique id
+        rows.append((_h16(did, text, str(dup)), did, coll, ord_, page, text, _vec(vec)))
+    with conn.transaction():
+        conn.execute(
+            "INSERT INTO collections (name, display_name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (coll, coll),
+        )
+        conn.execute(
+            "INSERT INTO documents (id, path, title, mime, collection, sha256, size_bytes)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s)"
+            " ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, mime = EXCLUDED.mime,"
+            " sha256 = EXCLUDED.sha256, size_bytes = EXCLUDED.size_bytes, ingested_at = now()",
+            (
+                did,
+                rel.as_posix(),
+                path.stem,
+                MIME[path.suffix.lower()],
+                coll,
+                sha,
+                path.stat().st_size,
+            ),
+        )
+        conn.execute("DELETE FROM chunks WHERE doc_id = %s", (did,))
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO chunks (id, doc_id, collection, ord, page, text, embedding)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
+                rows,
+            )
+    return len(rows)
+
+
+def run(conn, embedder, root: Path) -> str:
+    files = scan(root)
+    found = {k: file_sha(root / rel) for k, rel in files.items()}
+    stored = dict(conn.execute("SELECT path, sha256 FROM documents").fetchall())
+    new, changed, same, removed = diff(found, stored)
+    chunks = failed = 0
+    for key in new + changed:
+        try:
+            chunks += ingest_file(conn, embedder, root, files[key], found[key])
+        except Exception as e:  # one bad file must not abort the run
+            failed += 1
+            print(f"failed {key}: {e}", file=sys.stderr)
+    if removed:
+        conn.execute(
+            "DELETE FROM documents WHERE path = ANY(%s)", (removed,)
+        )  # chunks cascade
+    return (
+        f"added {len(new)}, updated {len(changed)}, removed {len(removed)}, "
+        f"skipped {len(same)}, failed {failed}; {chunks} chunks written"
+    )
+
+
+def main() -> None:
+    root = Path(os.environ.get("SOURCES_DIR", "../sources")).resolve()
+    embedder = load_embedder()
+    with connect() as conn:
+        init_schema(conn, embedder.name, embedder.dim)
+        print(run(conn, embedder, root))
+
+
+if __name__ == "__main__":
+    main()
