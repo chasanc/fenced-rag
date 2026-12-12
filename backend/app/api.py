@@ -225,6 +225,11 @@ async def chat(request: Request) -> dict:
     }
 
 
+from app.documents import router as documents_router  # noqa: E402 (imports allowed_for lazily)
+
+app.include_router(documents_router)
+
+
 @app.get("/api/health")
 async def health(request: Request) -> dict:
     async with request.app.state.pool.connection() as conn:

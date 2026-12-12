@@ -13,6 +13,9 @@ dependencies = [
   "psycopg-pool>=3.3.4",
   "fastembed>=0.9.1",
   "anthropic>=2.20.0",
+  "markdown>=3.11.4",
+  "mammoth>=1.13.1",
+  "nh3>=0.3.8",
 ]
 
 [dependency-groups]
