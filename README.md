@@ -10,16 +10,18 @@ so the only secret you need is `ANTHROPIC_API_KEY`.
 
 ## Status
 
-Step 4 of 7: ingest, hybrid retrieval and `POST /api/chat` (cited answers, rate limit, monthly
-token cap, query log). Without `ANTHROPIC_API_KEY` a fake LLM answers, so everything runs free.
-UI, evals and the demo deployment follow.
+Step 5 of 7: ingest, hybrid retrieval, `POST /api/chat` (cited answers, rate limit, monthly
+token cap, query log), fenced document endpoints and the web UI (chat, document panel,
+documents list). Without `ANTHROPIC_API_KEY` a fake LLM answers, so everything runs free.
+Admin, evals and the demo deployment follow.
 
 ## Quick start
 
 ```bash
 cp .env.example .env      # add ANTHROPIC_API_KEY
-make up                   # starts db + backend
+make up                   # starts db + backend + web (UI on localhost:3000)
 curl localhost:8000/api/health
+curl localhost:8000/api/documents   # only the collections you may see; RATE_LIMIT_DOCS caps it
 curl -s localhost:8000/api/chat -H 'content-type: application/json' -d '{"question": "..."}'
 make test
 ```

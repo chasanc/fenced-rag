@@ -33,5 +33,16 @@ services:
     volumes: ["./sources:/sources:ro"]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
 
+  # No env_file and no secrets: the browser only talks to this container, which proxies /api to the backend.
+  web:
+    build:
+      context: ./web
+      args:
+        BACKEND_URL: http://backend:8000
+    environment:
+      BACKEND_URL: http://backend:8000
+    depends_on: [backend]
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+
 volumes:
   pgdata:

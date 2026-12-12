@@ -1,4 +1,4 @@
-.PHONY: up up-local down test ingest cleanup env
+.PHONY: up up-local down test ingest cleanup env web-dev web-build
 
 REALDB = -f docker-compose.yml -f docker-compose.realdb.yml
 
@@ -19,6 +19,13 @@ down:
 
 test:
 	cd backend && uv run pytest -q
+
+# UI on :3000, proxying /api to BACKEND_URL (default http://localhost:8000).
+web-dev:
+	cd web && npm run dev
+
+web-build:
+	cd web && npm run build
 
 # Host-side run: reads the owner DATABASE_URL from .env.
 ingest:

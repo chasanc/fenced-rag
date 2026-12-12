@@ -1,0 +1,77 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useState } from "react";
+import { HttpError, describeError, getJson, type DocInfo, type ViewTarget } from "@/lib/api";
+import { markHtml } from "@/lib/highlight";
+
+// pdf.js needs the browser, so the PDF viewer is never rendered on the server.
+const PdfView = dynamic(() => import("./pdf-view"), {
+  ssr: false,
+  loading: () => <p className="p-4 text-sm text-muted-foreground">Loading PDF...</p>,
+});
+
+let formats: Promise<Map<string, string>> | null = null;
+function docFormat(id: string): Promise<string | undefined> {
+  formats ??= getJson<DocInfo[]>("/api/documents")
+    .then((l) => new Map(l.map((d) => [d.doc_id, d.format])))
+    .catch((e) => {
+      formats = null; // retry on the next open
+      throw e;
+    });
+  return formats.then((m) => m.get(id));
+}
+
+type State = { id: string; kind: "pdf" | "html" | "error"; html?: string; error?: string };
+
+export function DocPanel({ target }: { target: ViewTarget | null }) {
+  const [state, setState] = useState<State | null>(null);
+  const id = target?.docId;
+
+  useEffect(() => {
+    if (!id) return;
+    const ac = new AbortController();
+    (async () => {
+      try {
+        const format = await docFormat(id);
+        if (format === undefined) throw new HttpError(404, null);
+        if (format === "pdf") return setState({ id, kind: "pdf" });
+        const r = await fetch(`/api/documents/${id}/html`, { signal: ac.signal });
+        if (!r.ok) throw new HttpError(r.status, Number(r.headers.get("Retry-After")) || null);
+        setState({ id, kind: "html", html: await r.text() });
+      } catch (e) {
+        if (!ac.signal.aborted) setState({ id, kind: "error", error: describeError(e) });
+      }
+    })();
+    return () => ac.abort();
+  }, [id]);
+
+  const srcDoc = useMemo(
+    () => (state?.kind === "html" && state.html ? markHtml(state.html, target?.snippet) : ""),
+    [state, target?.snippet],
+  );
+
+  if (!target)
+    return (
+      <p className="p-4 text-sm text-muted-foreground">
+        Select a source or a document to see it here.
+      </p>
+    );
+  const ready = state?.id === target.docId ? state : null;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <h2 className="truncate border-b p-2 text-sm font-medium">{target.title}</h2>
+      <div className="min-h-0 flex-1">
+        {!ready && <p className="p-4 text-sm text-muted-foreground">Loading...</p>}
+        {ready?.kind === "error" && <p role="alert" className="p-4 text-sm">{ready.error}</p>}
+        {ready?.kind === "pdf" && (
+          <PdfView url={`/api/documents/${target.docId}`} page={target.page ?? 1} snippet={target.snippet} />
+        )}
+        {ready?.kind === "html" && (
+          // No allow-scripts: the document cannot run code, even if sanitizing missed something.
+          <iframe title={target.title} sandbox="" srcDoc={srcDoc} className="h-full w-full bg-white" />
+        )}
+      </div>
+    </div>
+  );
+}
