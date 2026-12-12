@@ -10,6 +10,7 @@ from app.db import connect, init_schema
 from app.ingest.chunk import chunk
 from app.ingest.embed import load_embedder
 from app.ingest.parsers import MIME, parse
+from app.rules import looks_like_injection
 
 
 def _h16(*parts: str) -> str:
@@ -64,6 +65,9 @@ def ingest_file(conn, embedder, root: Path, rel: Path, sha: str) -> int:
     path = root / rel
     did, coll = doc_id(rel), collection_of(rel)
     pieces = [(page, t) for page, text in parse(path) for t in chunk(text)]
+    for ord_, (_, text) in enumerate(pieces):
+        if looks_like_injection(text):  # rule 4: log only, the chunk is still indexed
+            print(f"flagged {rel} chunk {ord_}: instruction-like text", file=sys.stderr)
     vectors = (
         embedder.embed([t for _, t in pieces]) if pieces else []
     )  # outside the transaction

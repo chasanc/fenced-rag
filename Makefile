@@ -1,4 +1,4 @@
-.PHONY: up up-local down test ingest env
+.PHONY: up up-local down test ingest cleanup env
 
 REALDB = -f docker-compose.yml -f docker-compose.realdb.yml
 
@@ -23,6 +23,10 @@ test:
 # Host-side run: reads the owner DATABASE_URL from .env.
 ingest:
 	cd backend && uv run --env-file ../.env python -m app.ingest.run
+
+# One housekeeping run (old rate-limit windows, expired sessions, query_log retention) as the API role.
+cleanup:
+	cd backend && uv run --env-file ../.env python -m app.cleanup
 
 # Fresh .env from .env.example with generated secrets. ANTHROPIC_API_KEY and ADMIN_PASSWORD_HASH stay blank.
 env:

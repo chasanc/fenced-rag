@@ -20,5 +20,5 @@ def test_health_ok():
     api.app.state.pool = (
         _Pool()
     )  # TestClient without `with` skips the lifespan, so no real DB
-    r = TestClient(api.app).get("/health")
+    r = TestClient(api.app).get("/api/health")
     assert r.status_code == 200 and r.json() == {"ok": True}

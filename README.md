@@ -10,15 +10,17 @@ so the only secret you need is `ANTHROPIC_API_KEY`.
 
 ## Status
 
-Step 1 of 6: scaffold, database schema, health endpoint. Ingest, retrieval, generation, UI and
-evals follow.
+Step 4 of 7: ingest, hybrid retrieval and `POST /api/chat` (cited answers, rate limit, monthly
+token cap, query log). Without `ANTHROPIC_API_KEY` a fake LLM answers, so everything runs free.
+UI, evals and the demo deployment follow.
 
 ## Quick start
 
 ```bash
 cp .env.example .env      # add ANTHROPIC_API_KEY
 make up                   # starts db + backend
-curl localhost:8000/health
+curl localhost:8000/api/health
+curl -s localhost:8000/api/chat -H 'content-type: application/json' -d '{"question": "..."}'
 make test
 ```
 

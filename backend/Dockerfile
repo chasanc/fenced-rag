@@ -7,4 +7,5 @@ USER app
 COPY --chown=app:app pyproject.toml ./
 RUN uv sync --no-dev
 COPY --chown=app:app app ./app
-CMD ["uv", "run", "uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
+# X-Forwarded-For is honoured only from the proxies in FORWARDED_ALLOW_IPS (compose sets it from TRUSTED_PROXIES).
+CMD ["uv", "run", "uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

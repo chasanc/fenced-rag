@@ -1,0 +1,64 @@
+"""Per-client rate limit, monthly token cap and the client hash. All state lives in Postgres."""
+
+import hashlib
+import hmac
+import os
+
+from fastapi import Request
+from psycopg_pool import AsyncConnectionPool
+
+DEFAULT_CHAT_LIMIT = "12/600"
+DEFAULT_TOKEN_CAP = 2_000_000
+
+
+def parse_limit(spec: str) -> tuple[int, int]:
+    """'12/600' -> (12 requests, 600 seconds)."""
+    n, _, secs = spec.partition("/")
+    limit, window = int(n), int(secs)
+    if limit < 1 or window < 1:
+        raise ValueError(f"bad rate limit {spec!r}, expected N/SECONDS")
+    return limit, window
+
+
+def client_ip(request: Request) -> str:
+    # Behind uvicorn --proxy-headers, request.client.host is already the real client when the hop is
+    # in TRUSTED_PROXIES. On Vercel the edge overwrites X-Forwarded-For, so its first entry is the client.
+    if os.environ.get("VERCEL"):
+        first = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else "unknown"
+
+
+def client_hash(ip: str) -> str:
+    """HMAC-SHA256(IP_HASH_KEY, ip), truncated: the raw IP is never stored."""
+    key = os.environ["IP_HASH_KEY"].encode()
+    return hmac.new(key, ip.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+async def hit(pool: AsyncConnectionPool, key: str, window: int) -> tuple[int, int]:
+    """Count one request in the current fixed window. Returns (n including this one, seconds until it resets)."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "INSERT INTO rate_limits (key, window_start, n)"
+            " VALUES (%(k)s, to_timestamp(floor(extract(epoch FROM now()) / %(w)s) * %(w)s), 1)"
+            " ON CONFLICT (key, window_start) DO UPDATE SET n = rate_limits.n + 1"
+            " RETURNING n, ceil(extract(epoch FROM window_start) + %(w)s - extract(epoch FROM now()))::int",
+            {"k": key, "w": window},
+        )
+        n, retry = await cur.fetchone()
+    return n, max(retry, 1)
+
+
+def token_cap() -> int:
+    return int(os.environ.get("MONTHLY_TOKEN_CAP", DEFAULT_TOKEN_CAP))
+
+
+async def budget_exhausted(pool: AsyncConnectionPool) -> bool:
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT COALESCE(sum(input_tokens + output_tokens), 0) FROM usage_monthly"
+            " WHERE month = date_trunc('month', now() AT TIME ZONE 'UTC')::date"
+        )
+        (used,) = await cur.fetchone()
+    return used >= token_cap()
