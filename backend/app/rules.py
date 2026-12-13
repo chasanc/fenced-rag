@@ -1,4 +1,4 @@
-"""The restriction rules that live in code (see .plan/PLAN.md section 4). Rules 1 and 5 are in retrieve.py."""
+"""The restriction rules that live in code (see docs/rules.md). Rules 1 and 5 are in retrieve.py."""
 
 import re
 
