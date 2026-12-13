@@ -47,8 +47,9 @@ counts in `Usage`, because the monthly cap is built on them.
 `OpenAILLM` in `generate.py` is a worked example of a second backend: it is built only by the eval
 runner (`--model openai:<id>`), never by `make_llm()`, and `openai` sits in the `evals` dependency group.
 
-To stay on Anthropic, set `LLM_MODEL` and update `PRICE_IN` and `PRICE_OUT` in `generate.py`;
-otherwise costs are wrong. Without `ANTHROPIC_API_KEY`, `FakeLLM` answers (its delay is
+To stay on Anthropic, set `LLM_MODEL` to a model listed in `ANTHROPIC_PRICES` in `generate.py`
+(Haiku 5.5 and Sonnet 5.5); an unlisted model fails at startup, because the token cap and the eval
+spend cap need a verified price. Add a row after checking the pricing page. Without `ANTHROPIC_API_KEY`, `FakeLLM` answers (its delay is
 `FAKE_LLM_DELAY_MS`, default 1500).
 
 ## Re-tune `RETRIEVE_MIN_SCORE`

@@ -132,3 +132,74 @@ def test_app_never_builds_openai(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     assert isinstance(g.make_llm(), g.FakeLLM)
     assert "OpenAILLM" not in g.make_llm.__code__.co_names
+
+
+# ---- Anthropic prices per model (stubbed client, no network) ----
+
+
+def _anthropic_stub(inp=1000, write=200, read=400, out=100):
+    from types import SimpleNamespace as NS
+
+    usage = NS(
+        input_tokens=inp,
+        cache_creation_input_tokens=write,
+        cache_read_input_tokens=read,
+        output_tokens=out,
+    )
+    msg = NS(
+        usage=usage, stop_reason="end_turn", content=[NS(type="text", text="a [1]")]
+    )
+
+    async def create(**kw):
+        return msg
+
+    return NS(messages=NS(create=create))
+
+
+def test_anthropic_default_is_haiku(monkeypatch):
+    from app.generate import PRICE_IN, PRICE_OUT, AnthropicLLM
+
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    llm = AnthropicLLM(client=_anthropic_stub())
+    assert llm.model == "claude-haiku-5-5"
+    assert (llm.price_in, llm.price_out) == (PRICE_IN, PRICE_OUT) == (0.10e-6, 0.50e-6)
+    gen = asyncio.run(llm.answer("q", []))
+    assert gen.usage.cost_usd == pytest.approx(
+        (1250 * 0.10 + 400 * 0.01 + 100 * 0.50) * 1e-6
+    )
+
+
+def test_anthropic_sonnet_cost(monkeypatch):
+    from app.generate import AnthropicLLM
+
+    monkeypatch.setenv("LLM_MODEL", "claude-sonnet-5-5")
+    llm = AnthropicLLM(client=_anthropic_stub())
+    gen = asyncio.run(llm.answer("q", []))
+    # cache reads are 0.05x on Sonnet 5.5 ($0.10), writes 1.25x
+    assert gen.usage.cost_usd == pytest.approx(
+        (1250 * 2.0 + 400 * 0.10 + 100 * 10.0) * 1e-6
+    )
+    assert gen.usage.input_tokens == 1600
+
+
+def test_anthropic_unknown_model_fails_closed(monkeypatch):
+    from app.generate import AnthropicLLM
+
+    monkeypatch.setenv("LLM_MODEL", "claude-opus-5-5")
+    with pytest.raises(ValueError, match="ANTHROPIC_PRICES"):
+        AnthropicLLM(client=_anthropic_stub())
+
+
+def test_spend_cap_uses_sonnet_prices(monkeypatch):
+    from app.generate import AnthropicLLM
+
+    chunk = Chunk("c1", "d1", "t", None, "x" * 300, 0.0, 0.9)
+    worst = (300 / 3 + 700) * 2.0e-6 + 1024 * 10.0e-6  # ~0.0118, 20x Haiku's ~0.00059
+    monkeypatch.setenv("LLM_MODEL", "claude-sonnet-5-5")
+    capped = CappedLLM(AnthropicLLM(client=_anthropic_stub()), max_spend=worst * 1.01)
+    assert capped.model == "claude-sonnet-5-5"
+    asyncio.run(capped.answer("q", [chunk]))
+    with pytest.raises(
+        SpendCapExceeded
+    ):  # a Haiku-priced guard would still let this through
+        asyncio.run(capped.answer("q", [chunk]))
