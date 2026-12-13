@@ -50,6 +50,11 @@ make eval                 # after `make ingest`: retrieval, refusal and leak che
 make stress               # k6 load test, see "Stress test" below
 ```
 
+Ingest refuses to run when `sources/` is missing or empty, or when it would remove more than half of the
+indexed documents (a wrong path or an unmounted folder would otherwise wipe the index). If you deleted that
+many files on purpose, run it with the flag: `cd backend && uv run --env-file ../.env python -m app.ingest.run --prune`
+(`make ingest` has no way to pass it).
+
 Upgrading from before the document-title change or the `injection` refusal reason: rebuild the
 database once (the schema version is now 3 and the backend refuses to start on an older one). Local stack:
 `docker compose --profile localdb down -v`, then `make up-local` (wipes local data, query log and
