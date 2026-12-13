@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import {
   AssistantRuntimeProvider,
   AuiIf,
@@ -23,6 +23,7 @@ type Open = (t: ViewTarget) => void;
 // In JS memory only (never web storage): answers may quote restricted documents. A reload or logout clears it.
 let savedThread: ExportedMessageRepository | undefined;
 let savedChosen: string[] = [];
+const latest: { open: Open; picked: string[] } = { open: () => {}, picked: [] };
 export function clearSavedChat() {
   savedThread = undefined;
   savedChosen = [];
@@ -125,19 +126,17 @@ function UserMessage() {
 }
 
 export function Chat({ onOpen }: { onOpen: Open }) {
-  const openRef = useRef(onOpen);
-  // The top source opens by itself after each cited answer.
-  const picked = useRef<string[]>([]);
-  // Latest-value refs: written after commit, read only when the adapter runs (event time).
-  const openLatest = useCallback((sources: Parameters<Parameters<typeof makeAdapter>[0]>[0]) => openRef.current(toTarget(sources[0])), []);
-  const pickedLatest = useCallback(() => picked.current, []);
-  const adapter = useMemo(() => makeAdapter(openLatest, pickedLatest), [openLatest, pickedLatest]);
+  // The adapter is built once; the top source opens by itself after each cited answer.
+  // It reads the latest onOpen/chosen from the module-level holder at event time only.
+  const [adapter] = useState(() =>
+    makeAdapter((sources) => latest.open(toTarget(sources[0])), () => latest.picked),
+  );
   // Only an admin session gets the stats (401 otherwise), so a list here means the tier picker shows.
   const [tiers, setTiers] = useState<AdminStats["collections"]>([]);
   const [chosen, setChosen] = useState<string[]>(savedChosen);
   useEffect(() => {
-    openRef.current = onOpen;
-    picked.current = chosen;
+    latest.open = onOpen;
+    latest.picked = chosen;
   });
   useEffect(() => {
     getJson<AdminStats>("/api/admin/stats").then((s) => setTiers(s.collections)).catch(() => {});
@@ -148,7 +147,7 @@ export function Chat({ onOpen }: { onOpen: Open }) {
     if (savedThread) runtime.thread.import(savedThread);
     return () => {
       savedThread = runtime.thread.export();
-      savedChosen = picked.current;
+      savedChosen = latest.picked;
     };
   }, [runtime]);
   return (
