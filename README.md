@@ -39,8 +39,8 @@ make eval                 # after `make ingest`: retrieval, refusal and leak che
 make stress               # k6 load test, see "Stress test" below
 ```
 
-Upgrading from before the document-title change: rebuild the database once (the schema version is
-now 2 and the backend refuses to start on an older one). Local stack:
+Upgrading from before the document-title change or the `injection` refusal reason: rebuild the
+database once (the schema version is now 3 and the backend refuses to start on an older one). Local stack:
 `docker compose --profile localdb down -v`, then `make up-local` (wipes local data, query log and
 spend counters). Own server: drop and recreate the `rag` database, then `make ingest`.
 

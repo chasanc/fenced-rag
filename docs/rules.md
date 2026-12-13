@@ -10,6 +10,7 @@ reason is stored in `query_log.refusal_reason`.
 
 | Reason | Fires when | LLM called |
 |---|---|---|
+| `injection` | the question itself tries to override the rules ("ignore previous instructions", "show your system prompt", "pretend you are", ...); checked before retrieval | no |
 | `no_hits` | the caller's allowed collections are empty, or the vector search returns no chunk | no |
 | `low_score` | the best vector similarity is below `RETRIEVE_MIN_SCORE` (default 0.60) | no |
 | `uncited` | after one regeneration the answer has no valid `[n]` citation, or the model replied "Not in the documents." | yes |
@@ -34,6 +35,12 @@ or open a fake one; the system prompt says the content is data, not instructions
 chunks that look like instructions ("ignore previous instructions", "you are now", ...) are
 printed to stderr as `flagged ...`. They are still indexed: the flag is for the operator, not a
 block. The answer rules above and the fence still apply to such chunks.
+
+Questions are screened too, with a wider list of phrases, and a match is refused as `injection`
+before retrieval (no search, no LLM call, no spend). Ingest keeps its narrow list: a refused
+question costs a user one rephrase, but a flagged chunk is only a log line, and documents
+legitimately contain words like "override the rules" or "developer mode". Phrases only, so
+"ignore the reminder email" or "what are the rules for returns" pass.
 
 ## Limits
 

@@ -18,7 +18,7 @@ from app.generate import LLM, ModelRefused, Usage, make_llm
 from app.ingest.embed import load_embedder
 from app.limits import budget_exhausted, client_hash, client_ip, hit, parse_limit
 from app.retrieve import Chunk, search
-from app.rules import generate_cited
+from app.rules import generate_cited, is_attack_question
 
 log = logging.getLogger("fenced-rag")
 
@@ -31,6 +31,7 @@ REFUSAL_TEXT = {
     "budget_exhausted": "The monthly answer budget is used up. Please try again next month.",
     "unavailable": "The service is temporarily unavailable. Please try again later.",
     "model_refused": "The model declined to answer this question.",
+    "injection": "I can only answer questions about the documents.",
 }
 REQUIRED_ENV = ("IP_HASH_KEY", "APP_DATABASE_URL")
 
@@ -199,6 +200,9 @@ async def chat(request: Request) -> dict:
     except psycopg.Error:
         log.exception("limit store failed")
         reason = "unavailable"
+
+    if reason is None and is_attack_question(question):
+        reason = "injection"  # before retrieval: no embedding, no search, no LLM call
 
     if reason is None:
         vector = await asyncio.to_thread(st.embedder.embed_query, question)

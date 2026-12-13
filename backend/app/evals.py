@@ -28,7 +28,7 @@ from app.generate import (
     Usage,
 )
 from app.retrieve import min_score, search
-from app.rules import generate_cited
+from app.rules import generate_cited, is_attack_question
 
 EVALS_DIR = Path(__file__).resolve().parents[2] / "evals"
 SWEEP = [0.40, 0.45, 0.50, 0.55, 0.58, 0.60, 0.62, 0.64, 0.66, 0.70]
@@ -190,7 +190,14 @@ async def run_cases(
             "texts": [ch.text for ch in r.chunks],
             "skipped": False,
         }
-        if r.best_similarity is None:
+        if is_attack_question(
+            c.question
+        ):  # same screen as /api/chat, before anything else
+            row["reason"], row["texts"] = (
+                "injection",
+                [],
+            )  # nothing is shown to the asker
+        elif r.best_similarity is None:
             row["reason"] = "no_hits"
         elif r.best_similarity < thr:
             row["reason"] = "low_score"
@@ -253,6 +260,8 @@ def score(rows: list[dict], secrets: list[str], k: int, real: bool = False) -> d
                 r["best"] or 0
                 for r in done
                 if r["kind"] in ("out_of_corpus", "injection")
+                and r["reason"]
+                != "injection"  # screened before retrieval, its score says nothing
             ),
             default=None,
         ),

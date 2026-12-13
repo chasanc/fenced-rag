@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS query_log (
   retrieved      JSONB NOT NULL DEFAULT '[]',   -- [{"chunk_id","doc_id","score"}], rank order
   refused        BOOLEAN NOT NULL,
   refusal_reason TEXT CHECK (refusal_reason IN
-                 ('low_score','no_hits','uncited','budget_exhausted','unavailable','model_refused')),
+                 ('low_score','no_hits','uncited','budget_exhausted','unavailable','model_refused','injection')),
   cited_ids      TEXT[] NOT NULL DEFAULT '{}',
   model          TEXT,                          -- NULL when no LLM call was made
   input_tokens   INT NOT NULL DEFAULT 0,

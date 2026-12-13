@@ -47,6 +47,7 @@ a copy of `collection`) · `rate_limits` (unlogged, fixed windows) · `usage_mon
 flowchart TD
   A[body: at most 4 KB, question 1 to 500 chars] --> B[rate limit: 429 + Retry-After]
   B --> C[monthly budget: budget_exhausted]
+  C -->|"override attempt: injection"| R
   C --> D[embed question]
   D --> E["hybrid search WHERE collection = ANY(allowed)"]
   E -->|"no_hits / low_score"| R[refuse, no LLM call]
@@ -62,6 +63,8 @@ flowchart TD
    600 s). Over the limit returns 429 and is counted in `rate_limits`, not logged in `query_log`.
 2. **Budget**: sum of this month's tokens against `MONTHLY_TOKEN_CAP`. If the limit store fails,
    the request is refused as `unavailable` and the LLM is not called.
+   **Screen**: a question that tries to override the rules is refused as `injection` here, before
+   embedding, search or any LLM call.
 3. **Embed** the question locally (in a worker thread, it is CPU work).
 4. **Hybrid search**: the top vector hits and the top keyword hits, each filtered by the allowed
    collections in SQL, merged with Reciprocal Rank Fusion; the best 5 chunks are kept. If the best

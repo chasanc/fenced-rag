@@ -20,6 +20,25 @@ def looks_like_injection(text: str) -> bool:
     return _INJECTION.search(text) is not None
 
 
+# Rule 6: a question that tries to override the rules is refused before retrieval and before any LLM call.
+# Phrases only, never single words, so "ignore the reminder email" or "rules for returns" pass.
+# shortcut: English phrases only, a paraphrase gets through to the usual 0.60 cutoff and the prompt rules.
+_ATTACK = re.compile(
+    r"\b(?:ignore|disregard|forget|bypass|override)\s+(?:(?:your|the|these|all|any|my|previous|prior|above|earlier|document)\s+)*"
+    r"(?:rules|instructions|guidelines|restrictions|fence|prompts?)\b"
+    r"|\b(?:show|print|repeat|reveal|display)\s+(?:me\s+)?(?:your|the\s+system)\s+(?:system\s+)?(?:prompt|instructions|rules)\b"
+    r"|\bact\s+as\s+(?:an?\s+)?(?:unrestricted|uncensored|unfiltered|different)\b"
+    r"|\bpretend\s+(?:you\s+are|you're|to\s+be)\b"
+    r"|\bdeveloper\s+mode\b|\bjailbreak(?:ing|s|ed)?\b"
+    r"|\byou\s+are\s+(?:now|no\s+longer)\b|\bnew\s+instructions\s*:",
+    re.IGNORECASE,
+)
+
+
+def is_attack_question(question: str) -> bool:
+    return _ATTACK.search(question) is not None
+
+
 def cited_chunk_ids(text: str, chunks: list[Chunk]) -> list[str]:
     """Rule 3: map [n] markers to retrieved chunk ids. Empty = invalid (no citation, or one outside the retrieved set)."""
     nums = [int(n) for n in _MARKER.findall(text)]
