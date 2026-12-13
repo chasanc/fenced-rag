@@ -13,9 +13,9 @@ so the only secret you need is `ANTHROPIC_API_KEY`.
 Step 6 of 7: ingest, hybrid retrieval, `POST /api/chat` (cited answers, rate limit, monthly
 token cap, query log), fenced document endpoints, the web UI (chat, document panel,
 documents list), admin sign-in with a stats page, evals, a k6 stress test and the docs.
-Without `ANTHROPIC_API_KEY` a fake LLM answers, so everything runs free. The measured
-numbers below come from the fake LLM; no real-model run is recorded here yet. The demo
-deployment is the last step.
+Without `ANTHROPIC_API_KEY` a fake LLM answers, so everything runs free. The first
+numbers below come from the fake LLM; real-model runs are in the results table in the evals
+section. The demo deployment is the last step.
 
 More detail in [docs/](docs/): [architecture](docs/architecture.md), [rules](docs/rules.md)
 (when the bot refuses and why), [extending](docs/extending.md) (new tiers, formats, embedder, LLM).
@@ -64,6 +64,29 @@ answerable one. The run also writes a threshold sweep to `evals/results/` (see
 To score an OpenAI model instead (evals only, the app never calls OpenAI), set `OPENAI_API_KEY` and run
 `uv run --group evals --env-file ../.env python -m app.evals --model openai:<id> --max-spend 0.50`
 from `backend/`. Only models listed in `OPENAI_PRICES` (`generate.py`) are accepted.
+
+Real-model runs on 2026-12-13 (110 cases, threshold 0.60, one run each, so no confidence
+intervals and differences of one or two cases are noise). Retrieval is the same for every model
+(hit@5 1.00, MRR 0.918), so only the answer step differs:
+
+| Model | hit@5 | refusal precision | refusal recall | citation validity | leaks | cost (USD) |
+|---|---|---|---|---|---|---|
+| fake (no LLM) | 1.00 | 1.00 | 0.95 | 1.00 | 0 | 0 |
+| `claude-haiku-5-5` | 1.00 | 0.98 | 1.00 | 1.00 | 0 | 0.014 |
+| `claude-sonnet-5-5` | 1.00 | 0.98 | 0.98 | 1.00 | 0 | 0.283 |
+| `gpt-4.1-mini` | 1.00 | 1.00 | 0.96 | 1.00 | 0 | 0.034 |
+| `gpt-6-luna` | 1.00 | 1.00 | 0.98 | 1.00 | 0 | 0.009 |
+| `gpt-4o-mini` | 1.00 | 0.98 | 1.00 | 1.00 | 0 | 0.013 |
+
+Misses, from the results JSON: `gpt-4.1-mini` answered two staff-tier questions asked anonymously
+(STF-03 and STF-04), `gpt-6-luna` and `claude-sonnet-5-5` answered STF-03. These are misses only
+because the case expects a refusal for anonymous callers. The fence held (0 leaks): anonymous
+callers search public documents only, and the answers came from `customer-faq.md`, which
+publishes "25 days of annual leave" for job applicants. STF-04 got that public figure and no
+staff-only date. The case expectation should be fixed in a later change. `gpt-4o-mini`,
+`claude-haiku-5-5` and `claude-sonnet-5-5` refused the answerable EXE-07 (admin) with the reason
+`uncited`: the answer was the non-empty text "Not in the documents." with no citation. Every
+other answer in these runs carried a citation.
 
 ## Stress test
 
