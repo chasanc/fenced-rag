@@ -1,4 +1,4 @@
-.PHONY: up up-local down test ingest cleanup admin-hash env web-dev web-build
+.PHONY: up up-local down test eval ingest cleanup admin-hash env web-dev web-build
 
 REALDB = -f docker-compose.yml -f docker-compose.realdb.yml
 
@@ -19,6 +19,11 @@ down:
 
 test:
 	cd backend && uv run pytest -q
+
+# Fake-LLM evals against the already ingested index (run `make ingest` first). Exits 1 below the bar or on any
+# leaked canary. Real model: cd backend && uv run --env-file ../.env python -m app.evals --model real --max-spend 0.50
+eval:
+	cd backend && uv run --env-file ../.env python -m app.evals
 
 # UI on :3000, proxying /api to BACKEND_URL (default http://localhost:8000).
 web-dev:

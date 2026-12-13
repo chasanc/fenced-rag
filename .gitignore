@@ -5,6 +5,6 @@ __pycache__/
 .ruff_cache/
 node_modules/
 .next/
-evals/results/*.tmp
+evals/results/
 .plan/
 .claude/Dev10x/

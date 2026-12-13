@@ -24,6 +24,7 @@ curl localhost:8000/api/health
 curl localhost:8000/api/documents   # only the collections you may see; RATE_LIMIT_DOCS caps it
 curl -s localhost:8000/api/chat -H 'content-type: application/json' -d '{"question": "..."}'
 make test
+make eval                 # after `make ingest`: retrieval, refusal and leak checks with the fake LLM
 ```
 
 Put your own PDF, HTML, DOCX, Markdown or text files in `sources/`.

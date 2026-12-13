@@ -12,7 +12,15 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from app.limits import client_hash, client_ip, hit, parse_limit, token_cap
+from app.limits import (
+    DEFAULT_TOKEN_CAP,
+    client_hash,
+    client_ip,
+    hit,
+    parse_limit,
+    token_cap,
+)
+from app.retrieve import DEFAULT_MIN_SCORE
 
 log = logging.getLogger("fenced-rag")
 
@@ -213,12 +221,12 @@ async def stats(request: Request) -> dict:
 CONFIG_DEFAULTS = {
     "LLM_MODEL": "claude-haiku-5-5",
     "EMBED_MODEL": "BAAI/bge-small-en-v1.5",
-    "RETRIEVE_MIN_SCORE": "0.5",
+    "RETRIEVE_MIN_SCORE": str(DEFAULT_MIN_SCORE),
     "PUBLIC_COLLECTIONS": "public",
     "RATE_LIMIT_CHAT": "12/600",
     "RATE_LIMIT_DOCS": "120/60",
     "RATE_LIMIT_LOGIN": "5/900",
-    "MONTHLY_TOKEN_CAP": "2000000",
+    "MONTHLY_TOKEN_CAP": str(DEFAULT_TOKEN_CAP),
     "QUERY_LOG_RETENTION_DAYS": "90",
     "ADMIN_SESSION_HOURS": "12",
 }
