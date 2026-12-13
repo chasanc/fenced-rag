@@ -62,7 +62,7 @@ export default function PdfView({
           Next
         </Button>
       </div>
-      <div ref={box} className="min-h-0 flex-1 overflow-auto bg-muted/30 [&_mark]:bg-amber-200 [&_mark]:text-transparent">
+      <div ref={box} className="min-h-0 flex-1 overflow-auto bg-muted/30 [&_mark]:bg-amber-300/40 [&_mark]:text-transparent">
         <Document
           file={url}
           onLoadSuccess={(d) => setPages(d.numPages)}

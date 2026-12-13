@@ -31,15 +31,19 @@ export function clearSavedChat() {
 /** Renders line by line: "- " lines become one bullet list, other lines paragraphs; [n] markers become clickable chips (a marker without a source stays plain text). */
 function Answer({ text, meta, open }: { text: string; meta?: AnswerMeta; open: Open }) {
   const sources = meta?.sources ?? [];
-  const chips = (line: string) =>
-    line.split(/(\[\d+\])/).map((part, i) => {
+  // The chip stays glued to the word before it and the punctuation after it (no lone "2" on a new line).
+  const chips = (line: string): ReactNode =>
+    line.split(/(\S*\s*\[\d+\][.,;:!?)]*)/).map((part, i) =>
+      i % 2 ? <span key={i} className="whitespace-nowrap">{chip(part)}</span> : <Fragment key={i}>{part}</Fragment>,
+    );
+  const chip = (text: string) =>
+    text.split(/(\[\d+\])/).map((part, i) => {
       const n = /^\[(\d+)\]$/.exec(part)?.[1];
       const src = n ? sources[Number(n) - 1] : undefined;
       if (!src) return <Fragment key={i}>{part}</Fragment>;
       return (
         <Badge
           key={i}
-          variant="secondary"
           render={<button type="button" />}
           className="mx-0.5 cursor-pointer align-baseline focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={`Open source ${n}: ${src.title}${src.page ? `, page ${src.page}` : ""}`}
