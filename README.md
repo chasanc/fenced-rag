@@ -10,10 +10,15 @@ so the only secret you need is `ANTHROPIC_API_KEY`.
 
 ## Status
 
-Step 5 of 7: ingest, hybrid retrieval, `POST /api/chat` (cited answers, rate limit, monthly
+Step 6 of 7: ingest, hybrid retrieval, `POST /api/chat` (cited answers, rate limit, monthly
 token cap, query log), fenced document endpoints, the web UI (chat, document panel,
-documents list) and admin sign-in with a stats page. Without `ANTHROPIC_API_KEY` a fake LLM
-answers, so everything runs free. Evals and the demo deployment follow.
+documents list), admin sign-in with a stats page, evals, a k6 stress test and the docs.
+Without `ANTHROPIC_API_KEY` a fake LLM answers, so everything runs free. The measured
+numbers below come from the fake LLM; no real-model run is recorded here yet. The demo
+deployment is the last step.
+
+More detail in [docs/](docs/): [architecture](docs/architecture.md), [rules](docs/rules.md)
+(when the bot refuses and why), [extending](docs/extending.md) (new tiers, formats, embedder, LLM).
 
 ## Quick start
 
@@ -25,9 +30,69 @@ curl localhost:8000/api/documents   # only the collections you may see; RATE_LIM
 curl -s localhost:8000/api/chat -H 'content-type: application/json' -d '{"question": "..."}'
 make test
 make eval                 # after `make ingest`: retrieval, refusal and leak checks with the fake LLM
+make stress               # k6 load test, see "Stress test" below
 ```
 
-Put your own PDF, HTML, DOCX, Markdown or text files in `sources/`.
+Put your own PDF, HTML, DOCX, Markdown or text files in `sources/`. The first folder under
+`sources/` is the document's collection (tier); top-level files go to `default`.
+
+## Models
+
+| | Choice | Why |
+|---|---|---|
+| LLM | `claude-haiku-5-5`, effort `low`, `max_tokens` 1024, system prompt cached. $0.10 in / $0.50 out per million tokens | Answers are short quotes of retrieved text, so a small, cheap model is enough. The restriction does not depend on the model: the code checks the citations. |
+| Embedder | `BAAI/bge-small-en-v1.5` via fastembed (ONNX), 384 dimensions, runs locally | No second API key, no per-query cost, small (about 130 MB). English only. |
+
+Change them with `LLM_MODEL` and `EMBED_MODEL`; see [docs/extending.md](docs/extending.md)
+(a new `LLM_MODEL` also needs its prices set in `generate.py`, or costs are reported wrongly).
+
+## Evals
+
+`make eval` asks 110 cases (answerable, out of corpus, injection attempts) through the anonymous
+and the admin fence, with the fake LLM and no network, and exits 1 below the bar or on any leak.
+Results at `RETRIEVE_MIN_SCORE=0.60` on the sample corpus:
+
+| hit@5 | MRR | refusal precision | refusal recall | leaked canaries |
+|---|---|---|---|---|
+| 1.00 | 0.918 | 1.00 | 0.95 | 0 |
+
+The cutoff is a trade-off, not a clean split: the weakest answerable question scores 0.612 and
+the strongest off-corpus one 0.612, so 0.60 refuses 19 of 20 off-corpus questions and no
+answerable one. The run also writes a threshold sweep to `evals/results/` (see
+[docs/extending.md](docs/extending.md) to re-tune it).
+
+## Stress test
+
+`make stress` runs [k6](https://k6.io) from the `grafana/k6` Docker image against backends you
+start yourself (the scripts are in `stress/`). Start the fake LLM with a delay and a high chat
+limit, and a second backend with the default limit for the 429 check:
+
+```bash
+cd backend
+RATE_LIMIT_CHAT=100000/60 FAKE_LLM_DELAY_MS=800 MONTHLY_TOKEN_CAP=1000000000 \
+  uv run --env-file ../.env uvicorn app.api:app --host 0.0.0.0 --port 8000   # leave ANTHROPIC_API_KEY unset
+FAKE_LLM_DELAY_MS=50 IP_HASH_KEY=another-key \
+  uv run --env-file ../.env uvicorn app.api:app --host 0.0.0.0 --port 8001   # default 12/600 limit
+make stress    # STRESS_URL / STRESS_LIMIT_URL default to host.docker.internal:8000 / :8001
+```
+
+The scripts are copied into the image instead of bind-mounted, because Docker Desktop only
+mounts shared folders. The second backend needs its own `IP_HASH_KEY`, otherwise the chat run
+has already used up the client's rate-limit window.
+
+Measured on a 32-core laptop (backend on the host, one uvicorn worker, k6 in Docker Desktop),
+13 Dec 2026:
+
+| Scenario | Threshold | Result |
+|---|---|---|
+| `/api/health`, 500 req/s for 30 s | p95 < 10 ms | p95 3.1 to 3.3 ms, 0 errors: pass |
+| `/api/chat`, 100 users for 60 s, fake LLM 800 ms | p95 of (request time minus 800 ms) < 50 ms | p95 185 to 260 ms over 4 runs (median about 21 ms), 0 errors, about 118 req/s: **fail** |
+| Backend RSS during the chat run | < 400 MB | 365 to 393 MB: pass, but it crept up to about 402 MB after several runs in one process |
+| 15 requests from one client, default limit | request 13 onwards gets 429 with `Retry-After` | requests 13 to 15 got 429, `Retry-After` 525: pass |
+
+The chat overhead target is missed. Each request embeds the question on the CPU (about 2 cores
+busy at 118 req/s) and the 100 users move in lockstep, so a burst queues up behind that work;
+this is the likely cause but was not isolated. Limiting ONNX threads to 2 did not help.
 
 ## Admin
 

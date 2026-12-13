@@ -1,0 +1,59 @@
+# Extending
+
+## Add a tier (collection)
+
+A collection is the first folder under `sources/`. Create `sources/legal/`, put files in it and run
+`make ingest`: the collection row is created for you. Anonymous callers still see only
+`PUBLIC_COLLECTIONS` (comma separated, default `public`); add the name there to make the tier public.
+A signed-in admin can pick any collection in the chat. Files directly in `sources/` go to `default`.
+A collection name must match `[a-z0-9][a-z0-9_-]*`.
+
+To test the fence, put a made-up fact only in the new tier and add it to `evals/canaries.yml`
+with `must_refuse_for_tiers`; `make eval` then fails on a leak.
+
+## Add a file format
+
+In `backend/app/ingest/parsers.py`:
+
+1. Add the extension to `MIME`.
+2. Add a branch in `parse()` that returns a list of `(page, text)`; `page` is `None` for formats
+   without pages.
+
+Chunking and embedding need no change. To show the file in the UI, `documents.py` serves the
+original; formats other than PDF are downloaded, and `to_html()` there converts md, docx, html and
+txt for the in-page view, so add the extension there too.
+
+## Swap the embedder
+
+1. Set `EMBED_MODEL` to another fastembed model (the dimension is read from it), or change
+   `load_embedder()` in `ingest/embed.py` to return any object with `name`, `dim`,
+   `embed(texts)` and `embed_query(text)`. Models that need a prefix for queries belong in
+   `embed_query`.
+2. The `chunks.embedding` column has a fixed size and `meta` stores `model:dim`, so `make ingest`
+   refuses a different embedder. Drop and recreate the `rag` database (see `bootstrap.sql`), then
+   run `make ingest`.
+3. Re-tune the cutoff, because similarity scores differ per model (next section).
+
+The API does not compare the stored embedder with `EMBED_MODEL`; run the ingest with the same value.
+
+## Swap the LLM
+
+`generate.py` defines the `LLM` protocol: a `model` string and
+`async answer(question, chunks) -> Generation(text, Usage)`. Write a class with those, return it from
+`make_llm()`, and raise `ModelRefused(usage)` if the provider declines. Keep the citation rule: the
+text must end sentences with `[n]` (reuse `SYSTEM_PROMPT` and `render_context`). Report real token
+counts in `Usage`, because the monthly cap is built on them.
+
+To stay on Anthropic, set `LLM_MODEL` and update `PRICE_IN` and `PRICE_OUT` in `generate.py`;
+otherwise costs are wrong. Without `ANTHROPIC_API_KEY`, `FakeLLM` answers (its delay is
+`FAKE_LLM_DELAY_MS`, default 1500).
+
+## Re-tune `RETRIEVE_MIN_SCORE`
+
+Run `make ingest`, then `make eval`. The report in `evals/results/` has a sweep table (refusal
+precision and recall, answer rate, out-of-tier refusals and leaks per cutoff) and lists the wrong
+refusal decisions. Pick the cutoff where you accept the trade-off between refusing answerable
+questions (low recall of answers) and answering off-corpus ones, with zero leaks. Set it in `.env`
+as `RETRIEVE_MIN_SCORE`, or change `DEFAULT_MIN_SCORE` in `retrieve.py`; `python -m app.evals
+--threshold 0.62` tries one value. Add your own questions to `evals/canaries.yml` and
+`evals/questions.yml` first, or the numbers describe the sample corpus, not yours.
