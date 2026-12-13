@@ -8,3 +8,6 @@ node_modules/
 evals/results/
 .plan/
 .claude/Dev10x/
+.vercel/
+backend/sources/
+backend/fastembed_cache/

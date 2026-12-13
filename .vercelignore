@@ -1,0 +1,7 @@
+stress
+evals
+backend/tests
+backend/.venv
+web/node_modules
+web/.next
+docs
