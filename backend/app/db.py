@@ -6,7 +6,7 @@ from psycopg_pool import AsyncConnectionPool
 
 SCHEMA = Path(__file__).parent / "store" / "schema.sql"
 # Bump on any change to schema.sql: IF NOT EXISTS never alters an existing table.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: chunks.tsv is a plain column; embedding + tsv are built from "title\n\ntext"
 FTS_CONFIG = "english"
 
 

@@ -38,7 +38,7 @@ class FakeConn:
 def test_init_schema_substitutes_dim_and_fts_and_writes_meta():
     conn = FakeConn()
     db.init_schema(conn, "m", 384)
-    assert "vector(384)" in conn.ddl and "'english'::regconfig" in conn.ddl
+    assert "vector(384)" in conn.ddl
     assert "{dim}" not in conn.ddl and "{fts}" not in conn.ddl
     assert conn.meta == {
         "schema_version": str(db.SCHEMA_VERSION),

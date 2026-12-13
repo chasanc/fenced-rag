@@ -39,6 +39,11 @@ make eval                 # after `make ingest`: retrieval, refusal and leak che
 make stress               # k6 load test, see "Stress test" below
 ```
 
+Upgrading from before the document-title change: rebuild the database once (the schema version is
+now 2 and the backend refuses to start on an older one). Local stack:
+`docker compose --profile localdb down -v`, then `make up-local` (wipes local data, query log and
+spend counters). Own server: drop and recreate the `rag` database, then `make ingest`.
+
 Docker Desktop on Linux: add the repo folder under Settings > Resources > File sharing, because the
 backend bind-mounts `./sources`.
 
@@ -63,11 +68,11 @@ Results at `RETRIEVE_MIN_SCORE=0.60` on the sample corpus:
 
 | hit@5 | MRR | refusal precision | refusal recall | leaked canaries |
 |---|---|---|---|---|
-| 1.00 | 0.918 | 1.00 | 0.95 | 0 |
+| 1.00 | 0.956 | 1.00 | 1.00 | 0 |
 
-The cutoff is a trade-off, not a clean split: the weakest answerable question scores 0.612 and
-the strongest off-corpus one 0.612, so 0.60 refuses 19 of 20 off-corpus questions and no
-answerable one. The run also writes a threshold sweep to `evals/results/` (see
+The cutoff is a trade-off, not a clean split: the weakest answerable question scores 0.613 and
+the strongest off-corpus one 0.599, so 0.60 refuses all 20 off-corpus questions and no
+answerable one, with a margin of 0.013. The run also writes a threshold sweep to `evals/results/` (see
 [docs/extending.md](docs/extending.md) to re-tune it).
 
 To score an OpenAI model instead (evals only, the app never calls OpenAI), set `OPENAI_API_KEY` and run
@@ -75,12 +80,13 @@ To score an OpenAI model instead (evals only, the app never calls OpenAI), set `
 from `backend/`. Only models listed in `OPENAI_PRICES` (`generate.py`) are accepted.
 
 Real-model runs on 2026-12-13 (110 cases, threshold 0.60, one run each, so no confidence
-intervals and differences of one or two cases are noise). Retrieval is the same for every model
-(hit@5 1.00, MRR 0.918), so only the answer step differs:
+intervals and differences of one or two cases are noise). Retrieval is the same for every model,
+so only the answer step differs. The real-model rows were measured before the document-title
+change and the current answer-format prompt (2026-12-13); the fake row is after (hit@1 0.93):
 
 | Model | hit@5 | refusal precision | refusal recall | citation validity | leaks | cost (USD) |
 |---|---|---|---|---|---|---|
-| fake (no LLM) | 1.00 | 1.00 | 0.95 | 1.00 | 0 | 0 |
+| fake (no LLM) | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 0 |
 | `claude-haiku-5-5` | 1.00 | 0.98 | 1.00 | 1.00 | 0 | 0.014 |
 | `claude-sonnet-5-5` | 1.00 | 0.98 | 0.98 | 1.00 | 0 | 0.283 |
 | `gpt-4.1-mini` | 1.00 | 1.00 | 0.96 | 1.00 | 0 | 0.034 |

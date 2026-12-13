@@ -66,6 +66,11 @@ def test_incremental_ingest(conn, tmp_path: Path):
         "hr",
     }
     first = counts(conn)[1]
+    # the file name is searchable (tsv) but not part of the stored chunk text
+    hit = conn.execute(
+        "SELECT text FROM chunks WHERE tsv @@ websearch_to_tsquery('english', 'top')"
+    ).fetchall()
+    assert hit and all("top" not in t.lower() for (t,) in hit)
 
     assert run(conn, emb, tmp_path).startswith(
         "added 0, updated 0, removed 0, skipped 3"

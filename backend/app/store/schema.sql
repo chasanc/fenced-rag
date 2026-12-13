@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS chunks (
   page        INT  CHECK (page >= 1),           -- NULL for formats without pages
   text        TEXT NOT NULL CHECK (length(text) > 0),
   embedding   vector({dim}) NOT NULL,
-  tsv         tsvector GENERATED ALWAYS AS (to_tsvector('{fts}'::regconfig, text)) STORED,
+  tsv         tsvector NOT NULL,                -- to_tsvector('{fts}', title || text), set by ingest (title is not in text)
   UNIQUE (doc_id, ord),
   FOREIGN KEY (doc_id, collection) REFERENCES documents (id, collection) ON DELETE CASCADE
 );

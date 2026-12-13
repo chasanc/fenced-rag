@@ -1,6 +1,14 @@
 from pathlib import Path
 
-from app.ingest.run import collection_of, diff, display_name_of, doc_id, scan
+from app.db import SCHEMA_VERSION
+from app.ingest.run import (
+    collection_of,
+    diff,
+    display_name_of,
+    doc_id,
+    scan,
+    title_of,
+)
 
 
 def test_doc_id_depends_only_on_relative_path():
@@ -20,6 +28,15 @@ def test_display_name_is_original_folder_truncated():
     assert display_name_of(Path("top.md")) == "Default"
     assert display_name_of(Path("My Docs!/a.md")) == "My Docs!"
     assert display_name_of(Path(f"{'x' * 150}/a.md")) == "x" * 100
+
+
+def test_title_is_file_name_as_words():
+    assert title_of(Path("public/press-release-2031.md")) == "press release 2031"
+    assert title_of(Path("a_b--c.PDF")) == "a b c"
+
+
+def test_schema_version_bumped_so_old_indexes_must_be_rebuilt():
+    assert SCHEMA_VERSION >= 2  # v1 embedded bare chunk text
 
 
 def test_scan_skips_unsupported_types(tmp_path):

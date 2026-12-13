@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from app.db import connect, init_schema
+from app.db import FTS_CONFIG, connect, init_schema
 from app.ingest.chunk import chunk
 from app.ingest.embed import load_embedder
 from app.ingest.parsers import MIME, parse
@@ -44,6 +44,11 @@ def scan(root: Path) -> dict[str, Path]:
     }
 
 
+def title_of(path: Path) -> str:
+    """File name as words ("press-release-2031.md" -> "press release 2031")."""
+    return re.sub(r"[-_]+", " ", path.stem).strip()
+
+
 def file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -68,16 +73,19 @@ def ingest_file(conn, embedder, root: Path, rel: Path, sha: str) -> int:
     for ord_, (_, text) in enumerate(pieces):
         if looks_like_injection(text):  # rule 4: log only, the chunk is still indexed
             print(f"flagged {rel} chunk {ord_}: instruction-like text", file=sys.stderr)
-    vectors = (
-        embedder.embed([t for _, t in pieces]) if pieces else []
-    )  # outside the transaction
+    # The title is indexed (embedding + tsvector) but not stored in chunks.text, so questions that
+    # name a document ("the press release") match it; users and the LLM still see the raw chunk.
+    indexed = [f"{title_of(path)}\n\n{t}" for _, t in pieces]
+    vectors = embedder.embed(indexed) if pieces else []  # outside the transaction
     seen: dict[str, int] = {}
     rows = []
-    for ord_, ((page, text), vec) in enumerate(zip(pieces, vectors)):
+    for ord_, ((page, text), vec, idx) in enumerate(zip(pieces, vectors, indexed)):
         dup = seen[text] = (
             seen.get(text, -1) + 1
         )  # identical text in one doc still gets a unique id
-        rows.append((_h16(did, text, str(dup)), did, coll, ord_, page, text, _vec(vec)))
+        rows.append(
+            (_h16(did, text, str(dup)), did, coll, ord_, page, text, _vec(vec), idx)
+        )
     with conn.transaction():
         conn.execute(
             "INSERT INTO collections (name, display_name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
@@ -101,8 +109,8 @@ def ingest_file(conn, embedder, root: Path, rel: Path, sha: str) -> int:
         conn.execute("DELETE FROM chunks WHERE doc_id = %s", (did,))
         with conn.cursor() as cur:
             cur.executemany(
-                "INSERT INTO chunks (id, doc_id, collection, ord, page, text, embedding)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
+                "INSERT INTO chunks (id, doc_id, collection, ord, page, text, embedding, tsv)"
+                f" VALUES (%s, %s, %s, %s, %s, %s, %s::vector, to_tsvector('{FTS_CONFIG}'::regconfig, %s))",
                 rows,
             )
     return len(rows)

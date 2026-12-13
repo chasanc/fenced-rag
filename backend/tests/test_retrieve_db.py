@@ -48,12 +48,12 @@ def scratch_url(tmp_path: Path):
             admin.execute("DROP DATABASE IF EXISTS rag_test_retrieve WITH (FORCE)")
 
 
-def query(url, text, allowed):
+def query(url, text, allowed, embed_text=None):
     async def go():
         async with AsyncConnectionPool(
             url, min_size=1, max_size=2, kwargs={"autocommit": True}
         ) as pool:
-            vec = FakeEmbedder().embed([text])[0]
+            vec = FakeEmbedder().embed([embed_text or text])[0]
             return await search(pool, vec, text, allowed, k=5, threshold=0.5)
 
     return asyncio.run(go())
@@ -76,8 +76,15 @@ def test_keyword_leg_finds_rare_token(scratch_url):
 
 
 def test_vector_leg_exact_text_has_similarity_one(scratch_url):
-    res = query(scratch_url, "apples grow on trees in orchards", ["a"])
+    # chunks are embedded as "<title>\n\n<text>"
+    res = query(
+        scratch_url,
+        "apples grow on trees in orchards",
+        ["a"],
+        embed_text="one\n\napples grow on trees in orchards",
+    )
     assert res.chunks[0].title == "one"
+    assert res.chunks[0].text == "apples grow on trees in orchards"
     assert res.best_similarity == pytest.approx(1.0)
     assert res.refusal is None
 
