@@ -9,6 +9,8 @@
   <a href="https://github.com/chasanc/fenced-rag/actions/workflows/ci.yml"><img src="https://github.com/chasanc/fenced-rag/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
+<p align="center"><img src="docs/assets/demo.gif" alt="fenced-rag demo: a cited answer, then three refusals" width="900"></p>
+
 A reference implementation of a **restricted** RAG chatbot: it answers only from the documents
 you put in `sources/`, cites them, and shows the cited file next to the answer.
 
