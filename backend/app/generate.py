@@ -134,5 +134,65 @@ class AnthropicLLM:
         return Generation(text, usage)
 
 
+# OpenAI standard-tier list prices, USD per 1M tokens (input, cached input, output), short context.
+# Read 2026-12-13 from https://developers.openai.com/api/docs/pricing. Only verified models are listed:
+# add a row (and re-check the page) before running another model.
+OPENAI_PRICES = {
+    "gpt-6-luna": (0.10, 0.01, 0.50),
+    "gpt-5.6-luna": (0.20, 0.02, 1.20),
+    "gpt-5.4-mini": (0.75, 0.075, 4.50),
+    "gpt-5.4-nano": (0.20, 0.02, 1.25),
+    "gpt-4.1-mini": (0.40, 0.10, 1.60),
+    "gpt-4o-mini": (0.15, 0.075, 0.60),
+}
+
+
+class OpenAILLM:
+    """Evals only: app.evals builds it, make_llm() never does, so /api/chat cannot reach OpenAI.
+    The openai package lives in the `evals` dependency group and is imported here, not at module level."""
+
+    def __init__(self, model: str, client=None):
+        if model not in OPENAI_PRICES:  # fail closed: the spend cap needs a price
+            raise ValueError(
+                f"no verified price for OpenAI model {model!r}; add it to OPENAI_PRICES in generate.py "
+                f"(known: {', '.join(OPENAI_PRICES)})"
+            )
+        self.model = model
+        per_mtok = OPENAI_PRICES[model]
+        self.price_in, self.price_cached, self.price_out = (p * 1e-6 for p in per_mtok)
+        if client is None:
+            from openai import AsyncOpenAI
+
+            client = AsyncOpenAI()  # reads OPENAI_API_KEY
+        self.client = client
+
+    async def answer(self, question: str, chunks: list[Chunk]) -> Generation:
+        resp = await self.client.chat.completions.create(
+            model=self.model,
+            max_completion_tokens=MAX_TOKENS,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": f"{render_context(chunks)}\n\nQuestion: {question}",
+                },
+            ],
+        )
+        u = resp.usage
+        details = getattr(u, "prompt_tokens_details", None)
+        cached = (getattr(details, "cached_tokens", 0) or 0) if details else 0
+        cost = (
+            (u.prompt_tokens - cached) * self.price_in
+            + cached * self.price_cached
+            + u.completion_tokens
+            * self.price_out  # reasoning tokens are billed as output
+        )
+        usage = Usage(u.prompt_tokens, u.completion_tokens, cost)
+        choice = resp.choices[0]
+        if choice.finish_reason == "content_filter" or choice.message.refusal:
+            raise ModelRefused(usage)  # the refused call was still billed
+        return Generation(choice.message.content or "", usage)
+
+
 def make_llm() -> LLM:
     return AnthropicLLM() if os.environ.get("ANTHROPIC_API_KEY") else FakeLLM()

@@ -61,6 +61,10 @@ the strongest off-corpus one 0.612, so 0.60 refuses 19 of 20 off-corpus question
 answerable one. The run also writes a threshold sweep to `evals/results/` (see
 [docs/extending.md](docs/extending.md) to re-tune it).
 
+To score an OpenAI model instead (evals only, the app never calls OpenAI), set `OPENAI_API_KEY` and run
+`uv run --group evals --env-file ../.env python -m app.evals --model openai:<id> --max-spend 0.50`
+from `backend/`. Only models listed in `OPENAI_PRICES` (`generate.py`) are accepted.
+
 ## Stress test
 
 `make stress` runs [k6](https://k6.io) from the `grafana/k6` Docker image against backends you

@@ -25,6 +25,9 @@ dev = [
     "httpx>=0.27",
     "reportlab>=5.1.3",
 ]
+evals = [
+    "openai>=3.68.0",
+]
 
 [tool.vercel]
 entrypoint = "app.api:app"

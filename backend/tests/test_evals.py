@@ -55,3 +55,80 @@ def test_spend_cap_stops_before_exceeding():
     with pytest.raises(SpendCapExceeded):
         asyncio.run(llm.answer("q", [chunk]))
     assert llm.spent.cost_usd == 0.4  # the blocked call cost nothing
+
+
+# ---- OpenAI backend (evals only; stubbed client, no network) ----
+
+
+def _stub_client(
+    content="a [1]", finish="stop", refusal=None, prompt=1000, cached=400, out=100
+):
+    from types import SimpleNamespace as NS
+
+    resp = NS(
+        usage=NS(
+            prompt_tokens=prompt,
+            completion_tokens=out,
+            prompt_tokens_details=NS(cached_tokens=cached),
+        ),
+        choices=[
+            NS(finish_reason=finish, message=NS(content=content, refusal=refusal))
+        ],
+    )
+
+    async def create(**kw):
+        return resp
+
+    return NS(chat=NS(completions=NS(create=create)))
+
+
+def test_openai_usage_to_cost():
+    from app.generate import OpenAILLM
+
+    chunk = Chunk("c1", "d1", "t", None, "x", 0.0, 0.9)
+    # gpt-4o-mini: 0.15 in / 0.075 cached / 0.60 out per MTok
+    llm = OpenAILLM("gpt-4o-mini", client=_stub_client())
+    gen = asyncio.run(llm.answer("q", [chunk]))
+    assert gen.text == "a [1]"
+    assert (gen.usage.input_tokens, gen.usage.output_tokens) == (1000, 100)
+    expected = (600 * 0.15 + 400 * 0.075 + 100 * 0.60) * 1e-6
+    assert gen.usage.cost_usd == pytest.approx(expected)
+
+
+def test_openai_refusal_carries_usage():
+    from app.generate import ModelRefused, OpenAILLM
+
+    chunk = Chunk("c1", "d1", "t", None, "x", 0.0, 0.9)
+    for kw in ({"finish": "content_filter"}, {"refusal": "I can't help with that."}):
+        llm = OpenAILLM("gpt-4o-mini", client=_stub_client(**kw))
+        with pytest.raises(ModelRefused) as e:
+            asyncio.run(llm.answer("q", [chunk]))
+        assert e.value.usage.output_tokens == 100 and e.value.usage.cost_usd > 0
+
+
+def test_openai_unknown_model_fails_closed():
+    from app.generate import OpenAILLM
+
+    with pytest.raises(ValueError, match="OPENAI_PRICES"):
+        OpenAILLM("gpt-unknown", client=_stub_client())
+
+
+def test_spend_cap_stops_openai_run():
+    from app.generate import OpenAILLM
+
+    chunk = Chunk("c1", "d1", "t", None, "x" * 300, 0.0, 0.9)
+    llm = OpenAILLM("gpt-4o-mini", client=_stub_client())
+    capped = CappedLLM(llm, max_spend=0.0009)
+    asyncio.run(capped.answer("q", [chunk]))  # worst case ~0.00062 fits
+    assert capped.spent.cost_usd > 0
+    with pytest.raises(SpendCapExceeded):  # a second worst case no longer fits
+        asyncio.run(capped.answer("q", [chunk]))
+
+
+def test_app_never_builds_openai(monkeypatch):
+    import app.generate as g
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert isinstance(g.make_llm(), g.FakeLLM)
+    assert "OpenAILLM" not in g.make_llm.__code__.co_names

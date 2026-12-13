@@ -44,6 +44,9 @@ The API does not compare the stored embedder with `EMBED_MODEL`; run the ingest 
 text must end sentences with `[n]` (reuse `SYSTEM_PROMPT` and `render_context`). Report real token
 counts in `Usage`, because the monthly cap is built on them.
 
+`OpenAILLM` in `generate.py` is a worked example of a second backend: it is built only by the eval
+runner (`--model openai:<id>`), never by `make_llm()`, and `openai` sits in the `evals` dependency group.
+
 To stay on Anthropic, set `LLM_MODEL` and update `PRICE_IN` and `PRICE_OUT` in `generate.py`;
 otherwise costs are wrong. Without `ANTHROPIC_API_KEY`, `FakeLLM` answers (its delay is
 `FAKE_LLM_DELAY_MS`, default 1500).

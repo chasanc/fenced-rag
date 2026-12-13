@@ -24,6 +24,7 @@ from app.generate import (
     PRICE_OUT,
     AnthropicLLM,
     FakeLLM,
+    OpenAILLM,
     Usage,
 )
 from app.retrieve import min_score, search
@@ -130,9 +131,11 @@ class CappedLLM:
 
     async def answer(self, question, chunks):
         # shortcut: ~3 chars per token for the input estimate; the cap is a guard rail, not a bill
-        est = (
-            sum(len(c.text) for c in chunks) / 3 + 700
-        ) * PRICE_IN + MAX_TOKENS * PRICE_OUT
+        p_in = getattr(
+            self.inner, "price_in", PRICE_IN
+        )  # OpenAILLM carries its own prices
+        p_out = getattr(self.inner, "price_out", PRICE_OUT)
+        est = (sum(len(c.text) for c in chunks) / 3 + 700) * p_in + MAX_TOKENS * p_out
         if self.spent.cost_usd + est > self.max_spend:
             raise SpendCapExceeded(
                 f"${self.spent.cost_usd:.4f} spent, next call could exceed ${self.max_spend}"
@@ -277,12 +280,24 @@ async def amain(args) -> int:
         if c.strip()
     ]
     cases, secrets = load_cases(Path(args.evals_dir), public)
-    if args.model == "real":
+    if args.model not in ("fake", "real") and not args.model.startswith("openai:"):
+        sys.exit(f"--model {args.model!r}: use fake, real or openai:<model-id>")
+    is_real = args.model == "real" or args.model.startswith("openai:")
+    if is_real:
         if args.max_spend is None:
-            sys.exit("--model real needs --max-spend <usd>")
-        if not os.environ.get("ANTHROPIC_API_KEY"):
-            sys.exit("--model real needs ANTHROPIC_API_KEY")
-        llm: LLM = CappedLLM(AnthropicLLM(), args.max_spend)
+            sys.exit(f"--model {args.model} needs --max-spend <usd>")
+        key = "ANTHROPIC_API_KEY" if args.model == "real" else "OPENAI_API_KEY"
+        if not os.environ.get(key):
+            sys.exit(f"--model {args.model} needs {key}")
+        try:
+            inner = (
+                AnthropicLLM()
+                if args.model == "real"
+                else OpenAILLM(args.model.removeprefix("openai:"))
+            )
+        except ValueError as e:
+            sys.exit(str(e))
+        llm: LLM = CappedLLM(inner, args.max_spend)
     else:
         llm = FakeLLM(delay_ms=0)
     thr = args.threshold if args.threshold is not None else min_score()
@@ -324,7 +339,14 @@ async def amain(args) -> int:
     }
     t0 = time.perf_counter()
     rows = await run_cases(cases, found, llm, thr, doc_paths)
-    m = score(rows, secrets, TOP_K, args.model == "real")
+    provider = (
+        "openai"
+        if args.model.startswith("openai:")
+        else "anthropic"
+        if is_real
+        else "fake"
+    )
+    m = score(rows, secrets, TOP_K, is_real)
     by_id = {c.id: c for c in cases}
     got = [
         r
@@ -338,6 +360,7 @@ async def amain(args) -> int:
     )
     spent = getattr(llm, "spent", Usage())
     m |= {
+        "provider": provider,
         "model": llm.model,
         "threshold": thr,
         "seconds": round(time.perf_counter() - t0, 1),
@@ -358,11 +381,11 @@ async def amain(args) -> int:
         for r in rows
         if not r["skipped"]
         and r["refused"] != r["must_refuse"]
-        and (args.model == "real" or r["kind"] != "out_of_tier")
+        and (is_real or r["kind"] != "out_of_tier")
     ]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    stem = f"{llm.model}-{time.strftime('%Y%m%d-%H%M%S')}"
+    stem = f"{'openai-' if provider == 'openai' else ''}{llm.model}-{time.strftime('%Y%m%d-%H%M%S')}"
     (out / f"{stem}.json").write_text(
         json.dumps(
             {
@@ -398,9 +421,15 @@ async def amain(args) -> int:
 
 def main() -> None:
     p = argparse.ArgumentParser(prog="app.evals")
-    p.add_argument("--model", choices=["fake", "real"], default="fake")
     p.add_argument(
-        "--max-spend", type=float, help="USD cap, required with --model real"
+        "--model",
+        default="fake",
+        help="fake | real (Anthropic) | openai:<model-id> (evals only)",
+    )
+    p.add_argument(
+        "--max-spend",
+        type=float,
+        help="USD cap, required with --model real or openai:<id>",
     )
     p.add_argument("--threshold", type=float, help="override RETRIEVE_MIN_SCORE")
     p.add_argument(
