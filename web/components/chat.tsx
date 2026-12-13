@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   AssistantRuntimeProvider,
   AuiIf,
@@ -19,30 +19,52 @@ import { makeAdapter, type AnswerMeta } from "@/lib/chat-adapter";
 
 type Open = (t: ViewTarget) => void;
 
-/** Splits "text [1] more [2]" into text and clickable chips; a marker without a source stays plain text. */
+/** Renders line by line: "- " lines become one bullet list, other lines paragraphs; [n] markers become clickable chips (a marker without a source stays plain text). */
 function Answer({ text, meta, open }: { text: string; meta?: AnswerMeta; open: Open }) {
   const sources = meta?.sources ?? [];
-  return (
-    <p className="whitespace-pre-wrap">
-      {text.split(/(\[\d+\])/).map((part, i) => {
-        const n = /^\[(\d+)\]$/.exec(part)?.[1];
-        const src = n ? sources[Number(n) - 1] : undefined;
-        if (!src) return <Fragment key={i}>{part}</Fragment>;
-        return (
-          <Badge
-            key={i}
-            variant="secondary"
-            render={<button type="button" />}
-            className="mx-0.5 cursor-pointer align-baseline focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`Open source ${n}: ${src.title}${src.page ? `, page ${src.page}` : ""}`}
-            onClick={() => open(toTarget(src))}
-          >
-            {n}
-          </Badge>
-        );
-      })}
-    </p>
-  );
+  const chips = (line: string) =>
+    line.split(/(\[\d+\])/).map((part, i) => {
+      const n = /^\[(\d+)\]$/.exec(part)?.[1];
+      const src = n ? sources[Number(n) - 1] : undefined;
+      if (!src) return <Fragment key={i}>{part}</Fragment>;
+      return (
+        <Badge
+          key={i}
+          variant="secondary"
+          render={<button type="button" />}
+          className="mx-0.5 cursor-pointer align-baseline focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={`Open source ${n}: ${src.title}${src.page ? `, page ${src.page}` : ""}`}
+          onClick={() => open(toTarget(src))}
+        >
+          {n}
+        </Badge>
+      );
+    });
+
+  const blocks: ReactNode[] = [];
+  let items: string[] = [];
+  const flush = () => {
+    if (!items.length) return;
+    blocks.push(
+      <ul key={blocks.length} className="list-disc space-y-1 pl-5">
+        {items.map((it, i) => (
+          <li key={i}>{chips(it)}</li>
+        ))}
+      </ul>,
+    );
+    items = [];
+  };
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    const bullet = /^[-*] +(.*)$/.exec(line);
+    if (bullet) items.push(bullet[1]);
+    else {
+      flush();
+      if (line) blocks.push(<p key={blocks.length}>{chips(line)}</p>);
+    }
+  }
+  flush();
+  return <div className="space-y-2">{blocks}</div>;
 }
 
 function AssistantMessage({ open }: { open: Open }) {
