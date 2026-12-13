@@ -1,4 +1,4 @@
-.PHONY: up up-local down test eval ingest cleanup admin-hash env web-dev web-build
+.PHONY: up up-local down test eval stress ingest cleanup admin-hash env web-dev web-build
 
 REALDB = -f docker-compose.yml -f docker-compose.realdb.yml
 
@@ -24,6 +24,20 @@ test:
 # leaked canary. Real model: cd backend && uv run --env-file ../.env python -m app.evals --model real --max-spend 0.50
 eval:
 	cd backend && uv run --env-file ../.env python -m app.evals
+
+# k6 in Docker against backends you started yourself (see stress/ and the README). The scripts are baked into
+# the image because Docker Desktop cannot bind-mount this folder. STRESS_URL needs RATE_LIMIT_CHAT set high and
+# a fake LLM with FAKE_LLM_DELAY_MS=$(STRESS_DELAY_MS); STRESS_LIMIT_URL needs the default RATE_LIMIT_CHAT
+# and its own IP_HASH_KEY (else the chat run has already used up this client's window).
+STRESS_URL ?= http://host.docker.internal:8000
+STRESS_LIMIT_URL ?= http://host.docker.internal:8001
+STRESS_DELAY_MS ?= 800
+K6 = docker run --rm --add-host=host.docker.internal:host-gateway fenced-rag-k6
+stress:
+	docker build -q -t fenced-rag-k6 stress
+	$(K6) run -e BASE_URL=$(STRESS_URL) /scripts/health.js
+	$(K6) run -e BASE_URL=$(STRESS_URL) -e DELAY_MS=$(STRESS_DELAY_MS) /scripts/chat.js
+	$(K6) run -e LIMITED_URL=$(STRESS_LIMIT_URL) /scripts/limit.js
 
 # UI on :3000, proxying /api to BACKEND_URL (default http://localhost:8000).
 web-dev:
