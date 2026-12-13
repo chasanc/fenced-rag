@@ -77,7 +77,11 @@ In the project settings, the Framework Preset must be `Services` (or let the CLI
 `vercel.json`) and the Root Directory must be the repo root. To see what is in the bundle, set
 `VERCEL_ANALYZE_BUILD_OUTPUT=1` and redeploy.
 
-Local check of both services without an account: `vercel dev --local` (not run yet).
+Local check of both services without an account: `vercel dev --local --listen 3200`. It needs no login or
+link and runs Next.js and uvicorn (with the backend `.venv`). It does not run the build step, so run
+`cd backend && uv run python vercel_build.py` first, otherwise `/api/documents/<id>` returns 404 (no
+`backend/sources/`) and the model downloads on the first query. Pass env vars through the process
+environment (for example `uv run --no-project --env-file <file> vercel dev --local`), not `vercel env pull`.
 
 ## 4. Deploy checks
 
@@ -112,7 +116,9 @@ If Deployment Protection is on, preview URLs need a bypass token; use the produc
   curl -s -b jar.txt $URL/api/admin/stats
   ```
   The second call must return 200 (without the jar: 401).
-- [ ] **6. `vercel dev --local`** starts both services and `curl localhost:3000/api/health` reaches FastAPI.
+- [x] **6. `vercel dev --local`** starts both services (verified 2026-12-13, CLI 59.9.1): `/api/health`,
+  `/api/documents`, `/api/chat`, the web root and the cron route (401 without, 200 with the bearer token) all
+  answer on one port.
 - [ ] Documents: `curl -i $URL/api/documents/<id>` serves a bundled file, and a `../` id is rejected.
 
 ## Known limits
