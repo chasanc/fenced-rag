@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AssistantRuntimeProvider,
   AuiIf,
@@ -126,17 +126,19 @@ function UserMessage() {
 
 export function Chat({ onOpen }: { onOpen: Open }) {
   const openRef = useRef(onOpen);
-  openRef.current = onOpen;
   // The top source opens by itself after each cited answer.
   const picked = useRef<string[]>([]);
-  const adapter = useMemo(
-    () => makeAdapter((sources) => openRef.current(toTarget(sources[0])), () => picked.current),
-    [],
-  );
+  // Latest-value refs: written after commit, read only when the adapter runs (event time).
+  const openLatest = useCallback((sources: Parameters<Parameters<typeof makeAdapter>[0]>[0]) => openRef.current(toTarget(sources[0])), []);
+  const pickedLatest = useCallback(() => picked.current, []);
+  const adapter = useMemo(() => makeAdapter(openLatest, pickedLatest), [openLatest, pickedLatest]);
   // Only an admin session gets the stats (401 otherwise), so a list here means the tier picker shows.
   const [tiers, setTiers] = useState<AdminStats["collections"]>([]);
   const [chosen, setChosen] = useState<string[]>(savedChosen);
-  picked.current = chosen;
+  useEffect(() => {
+    openRef.current = onOpen;
+    picked.current = chosen;
+  });
   useEffect(() => {
     getJson<AdminStats>("/api/admin/stats").then((s) => setTiers(s.collections)).catch(() => {});
   }, []);

@@ -27,7 +27,12 @@ export default function PdfView({
   const [width, setWidth] = useState(0);
   const box = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setCurrent(page), [page, url]);
+  // Reset to the requested page when it (or the file) changes: derive during render, not in an effect.
+  const [seen, setSeen] = useState({ page, url });
+  if (seen.page !== page || seen.url !== url) {
+    setSeen({ page, url });
+    setCurrent(page);
+  }
   useEffect(() => {
     const el = box.current;
     if (!el) return;
