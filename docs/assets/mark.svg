@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <ellipse cx="19" cy="42" rx="12" ry="25" fill="#0d9488" transform="rotate(14 19 42)"/>
+  <ellipse cx="81" cy="42" rx="12" ry="25" fill="#0d9488" transform="rotate(-14 81 42)"/>
+  <ellipse cx="50" cy="42" rx="28" ry="31" fill="#fdf6e3" stroke="#0d9488" stroke-width="3"/>
+  <path d="M33 22Q50 6 67 22Q50 30 33 22Z" fill="#0d9488"/>
+  <circle cx="39" cy="40" r="4.5" fill="#0f172a"/>
+  <circle cx="61" cy="40" r="4.5" fill="#0f172a"/>
+  <ellipse cx="50" cy="52" rx="7.5" ry="5.5" fill="#0f172a"/>
+  <path d="M50 57V62M43 62Q50 68 57 62" stroke="#0f172a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <rect x="4" y="80" width="92" height="6" rx="3" fill="#fdf6e3" stroke="#0d9488" stroke-width="2.5"/>
+  <g fill="#0d9488">
+    <polygon points="8,76 14,67 20,76 20,97 8,97"/>
+    <polygon points="26,76 32,67 38,76 38,97 26,97"/>
+    <polygon points="44,76 50,67 56,76 56,97 44,97"/>
+    <polygon points="62,76 68,67 74,76 74,97 62,97"/>
+    <polygon points="80,76 86,67 92,76 92,97 80,97"/>
+  </g>
+  <rect x="4" y="80" width="92" height="6" rx="3" fill="#fdf6e3" stroke="#0d9488" stroke-width="2.5"/>
+</svg>

@@ -14,7 +14,11 @@ export function TopMenu() {
   const path = usePathname();
   return (
     <header className="flex items-center gap-4 border-b px-4 py-2">
-      <span className="font-semibold">fenced-rag</span>
+      <span className="flex items-center gap-2 font-semibold">
+        {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG, nothing to optimise */}
+        <img src="/logo-mark.svg" alt="" width={26} height={26} />
+        fenced-rag
+      </span>
       <NavigationMenu aria-label="Main">
         <NavigationMenuList>
           {ITEMS.map(({ href, label }) => (

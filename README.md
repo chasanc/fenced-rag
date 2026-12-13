@@ -1,6 +1,13 @@
-# fenced-rag
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo.svg" alt="fenced-rag" width="360">
+  </picture>
+</h1>
 
-[![CI](https://github.com/chasanc/fenced-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/chasanc/fenced-rag/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://github.com/chasanc/fenced-rag/actions/workflows/ci.yml"><img src="https://github.com/chasanc/fenced-rag/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
 
 A reference implementation of a **restricted** RAG chatbot: it answers only from the documents
 you put in `sources/`, cites them, and shows the cited file next to the answer.
