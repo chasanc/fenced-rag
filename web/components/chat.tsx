@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useRef } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   AssistantRuntimeProvider,
   AuiIf,
@@ -13,7 +13,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { toTarget, type ViewTarget } from "@/lib/api";
+import { Checkbox } from "@/components/ui/checkbox";
+import { getJson, toTarget, type AdminStats, type ViewTarget } from "@/lib/api";
 import { makeAdapter, type AnswerMeta } from "@/lib/chat-adapter";
 
 type Open = (t: ViewTarget) => void;
@@ -92,10 +93,18 @@ export function Chat({ onOpen }: { onOpen: Open }) {
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
   // The top source opens by itself after each cited answer.
+  const picked = useRef<string[]>([]);
   const adapter = useMemo(
-    () => makeAdapter((sources) => openRef.current(toTarget(sources[0]))),
+    () => makeAdapter((sources) => openRef.current(toTarget(sources[0])), () => picked.current),
     [],
   );
+  // Only an admin session gets the stats (401 otherwise), so a list here means the tier picker shows.
+  const [tiers, setTiers] = useState<AdminStats["collections"]>([]);
+  const [chosen, setChosen] = useState<string[]>([]);
+  picked.current = chosen;
+  useEffect(() => {
+    getJson<AdminStats>("/api/admin/stats").then((s) => setTiers(s.collections)).catch(() => {});
+  }, []);
   const runtime = useLocalRuntime(adapter);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -112,6 +121,23 @@ export function Chat({ onOpen }: { onOpen: Open }) {
             }
           </ThreadPrimitive.Messages>
         </ThreadPrimitive.Viewport>
+        {tiers.length > 0 && (
+          <fieldset className="flex flex-wrap items-center gap-3 border-t px-3 pt-2 text-xs">
+            <legend className="sr-only">Collections to search</legend>
+            <span className="text-muted-foreground">Search in (none = public):</span>
+            {tiers.map((t) => (
+              <label key={t.name} className="flex items-center gap-1.5">
+                <Checkbox
+                  checked={chosen.includes(t.name)}
+                  onCheckedChange={(on) =>
+                    setChosen(on ? [...chosen, t.name] : chosen.filter((n) => n !== t.name))
+                  }
+                />
+                {t.display_name}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <ComposerPrimitive.Root className="flex items-end gap-2 border-t p-3">
           <ComposerPrimitive.Input
             aria-label="Your question"

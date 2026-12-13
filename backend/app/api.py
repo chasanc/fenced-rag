@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
+from app.admin import no_store, router as admin_router, valid_session
 from app.cleanup import cleanup_loop, run_cleanup
 from app.db import make_pool, verify_schema
 from app.generate import LLM, ModelRefused, Usage, make_llm
@@ -65,19 +66,36 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="fenced-rag", lifespan=lifespan)
+app.middleware("http")(no_store)
+app.include_router(admin_router)
 
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
+    collections: list[str] = Field(
+        default_factory=list, max_length=50
+    )  # honoured for admins only
 
 
-def allowed_for(request: Request) -> list[str]:
-    """Collections this caller may read. Anonymous = PUBLIC_COLLECTIONS; step 5b adds the admin tiers here."""
+async def allowed_for(
+    request: Request, requested: list[str] | None = None
+) -> list[str]:
+    """Collections this caller may read. Anonymous = PUBLIC_COLLECTIONS; an admin session may pick any existing tiers."""
     raw = os.environ.get("PUBLIC_COLLECTIONS", "public")
-    return [c.strip() for c in raw.split(",") if c.strip()]
+    public = [c.strip() for c in raw.split(",") if c.strip()]
+    if not requested or not await valid_session(request):
+        return public
+    async with request.app.state.pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT name FROM collections WHERE name = ANY(%s)", (requested,)
+        )
+        known = {r[0] for r in await cur.fetchall()}
+    if unknown := sorted(set(requested) - known):
+        raise HTTPException(422, f"unknown collections: {', '.join(unknown)}")
+    return requested
 
 
-async def read_question(request: Request) -> str:
+async def read_request(request: Request) -> ChatRequest:
     body = b""
     async for (
         part
@@ -86,9 +104,12 @@ async def read_question(request: Request) -> str:
         if len(body) > MAX_BODY:
             raise HTTPException(413, f"body larger than {MAX_BODY} bytes")
     try:
-        return ChatRequest.model_validate_json(body).question
+        return ChatRequest.model_validate_json(body)
     except ValidationError:
-        raise HTTPException(422, 'body must be {"question": "<1 to 500 characters>"}')
+        raise HTTPException(
+            422,
+            'body must be {"question": "<1 to 500 characters>", "collections": ["<optional, admin only>"]}',
+        )
 
 
 def _source(c: Chunk) -> dict:
@@ -157,10 +178,11 @@ async def record(
 @app.post("/api/chat")
 async def chat(request: Request) -> dict:
     t0 = time.perf_counter()
-    question = await read_question(request)
+    body = await read_request(request)
+    question = body.question
     st = request.app.state
     ch = client_hash(client_ip(request))
-    allowed = allowed_for(request)
+    allowed = await allowed_for(request, body.collections)
     chunks: list[Chunk] = []
     cited: list[str] = []
     text, reason, model, usage = "", None, None, Usage()

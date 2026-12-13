@@ -7,7 +7,7 @@ import { NavigationMenu, NavigationMenuItem, NavigationMenuLink, NavigationMenuL
 const ITEMS = [
   { href: "/", label: "Chat" },
   { href: "/documents", label: "Documents" },
-  { href: "/login", label: "Admin" }, // /login until step 5b adds the admin page
+  { href: "/admin", label: "Admin" }, // the page sends a visitor without a session to /login
 ];
 
 export function TopMenu() {

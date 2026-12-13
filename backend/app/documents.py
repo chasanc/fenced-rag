@@ -14,6 +14,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
+from app.admin import valid_session
 from app.limits import client_hash, client_ip, hit, parse_limit
 
 log = logging.getLogger("fenced-rag")
@@ -44,10 +45,11 @@ async def rate_limit(request: Request) -> None:
 router = APIRouter(prefix="/api/documents", dependencies=[Depends(rate_limit)])
 
 
-def allowed(request: Request) -> list[str]:
+async def allowed(request: Request) -> list[str]:
     from app.api import allowed_for  # late: api.py includes this router
 
-    return allowed_for(request)
+    requested = [c for c in request.query_params.get("collections", "").split(",") if c]
+    return await allowed_for(request, requested)
 
 
 def resolve_source(root: Path, rel: str) -> Path:
@@ -62,11 +64,13 @@ def resolve_source(root: Path, rel: str) -> Path:
 async def find(request: Request, doc_id: str) -> Path:
     if not ID_RE.fullmatch(doc_id):
         raise NOT_FOUND()
+    # An admin may open a file from any tier (the id is an unguessable hash of the path).
+    fence = None if await valid_session(request) else await allowed(request)
     try:
         async with request.app.state.pool.connection() as conn:
             cur = await conn.execute(
-                "SELECT path FROM documents WHERE id = %s AND collection = ANY(%s)",
-                (doc_id, allowed(request)),
+                "SELECT path FROM documents WHERE id = %s AND collection = ANY(COALESCE(%s::text[], ARRAY[collection]))",
+                (doc_id, fence),
             )
             row = await cur.fetchone()
     except psycopg.Error:
@@ -79,6 +83,7 @@ async def find(request: Request, doc_id: str) -> Path:
 
 @router.get("")
 async def list_documents(request: Request) -> list[dict]:
+    names = await allowed(request)
     try:
         async with request.app.state.pool.connection() as conn:
             cur = await conn.execute(
@@ -86,7 +91,7 @@ async def list_documents(request: Request) -> list[dict]:
                 " (SELECT max(k.page) FROM chunks k WHERE k.doc_id = d.id)"
                 " FROM documents d JOIN collections c ON c.name = d.collection"
                 " WHERE d.collection = ANY(%s) ORDER BY c.display_name, d.title",
-                (allowed(request),),
+                (names,),
             )
             rows = await cur.fetchall()
     except psycopg.Error:

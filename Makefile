@@ -1,4 +1,4 @@
-.PHONY: up up-local down test ingest cleanup env web-dev web-build
+.PHONY: up up-local down test ingest cleanup admin-hash env web-dev web-build
 
 REALDB = -f docker-compose.yml -f docker-compose.realdb.yml
 
@@ -34,6 +34,10 @@ ingest:
 # One housekeeping run (old rate-limit windows, expired sessions, query_log retention) as the API role.
 cleanup:
 	cd backend && uv run --env-file ../.env python -m app.cleanup
+
+# Prompts for the admin password and prints the .env line (single-quoted: the hash contains $).
+admin-hash:
+	@cd backend && uv run python -m app.admin
 
 # Fresh .env from .env.example with generated secrets. ANTHROPIC_API_KEY and ADMIN_PASSWORD_HASH stay blank.
 env:
