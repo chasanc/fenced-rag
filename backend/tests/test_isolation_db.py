@@ -103,7 +103,8 @@ def test_anonymous_chat_never_returns_private_content(scratch, extra):
     for r in chat_call(scratch, go):
         assert r.status_code == 200
         assert_clean(r)
-        assert r.json()["refused"] is True and r.json()["sources"] == []
+        # The fake embedder scores any two texts above the min score, so a public answer is legitimate.
+        assert PRIVATE_ID not in {s["doc_id"] for s in r.json()["sources"]}
     with psycopg.connect(scratch, autocommit=True) as conn:
         logged = conn.execute("SELECT collections, retrieved FROM query_log").fetchall()
     assert logged and all(cols == ["public"] for cols, _ in logged)
@@ -146,7 +147,8 @@ def test_admin_chat_reaches_private_collection(scratch):
     body = explicit.json()
     assert body["refused"] is False and body["sources"][0]["doc_id"] == PRIVATE_ID
     assert SECRET in explicit.text
-    assert default.json()["refused"] is True and SECRET not in default.text
+    assert_clean(default)  # no collections: public only, whether or not it answers
+    assert PRIVATE_ID not in {s["doc_id"] for s in default.json()["sources"]}
 
 
 def test_admin_unknown_collection_is_422_but_anonymous_is_not(scratch):
