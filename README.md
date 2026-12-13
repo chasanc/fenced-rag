@@ -25,12 +25,12 @@ More detail in [docs/](docs/): [architecture](docs/architecture.md), [rules](doc
 ```bash
 make env                  # .env with generated secrets; then add ANTHROPIC_API_KEY (optional, else a fake LLM)
                           # and ADMIN_PASSWORD_HASH (`make admin-hash`)
-# Host-side DATABASE_URL / APP_DATABASE_URL (used by `make ingest`) must point at the database:
-#   make up-local -> the throwaway container, port 5433 (DB_PORT)
-#   make up       -> your own Postgres server (bootstrap it with backend/app/store/bootstrap.sql)
-make up-local             # or `make up`; the backend exits until `make ingest` has created the schema
-make ingest               # creates the tables as the owner role and indexes sources/
-make up-local             # again (or `make up`): the backend now starts (UI on localhost:3000)
+make up-local             # throwaway db + ingest of sources/ + backend + web (UI on localhost:3000)
+                          # re-run it after adding or changing files in sources/: only changed files are re-indexed
+# Host-side tools (make test / eval / ingest) read DATABASE_URL from .env: port 5433 (DB_PORT) for up-local.
+# Your own Postgres server instead: run backend/app/store/bootstrap.sql on it, then
+#   make ingest             # creates the tables as the owner role and indexes sources/
+#   make up                 # DATABASE_URL / APP_DATABASE_URL in .env must point at that server
 curl localhost:8000/api/health
 curl localhost:8000/api/documents   # only the collections you may see; RATE_LIMIT_DOCS caps it
 curl -s localhost:8000/api/chat -H 'content-type: application/json' -d '{"question": "..."}'
