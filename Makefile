@@ -7,7 +7,8 @@ up:
 	docker compose $(REALDB) up --build -d
 
 # Backend + throwaway pgvector container, bootstrapped with the same file you run by hand on a real server
-# (copied in, not bind-mounted: Docker Desktop may not share this folder). Idempotent.
+# (copied in, not bind-mounted: Docker Desktop may not share this folder). Idempotent. First run: the backend
+# exits until `make ingest` (host DATABASE_URL on port 5433) has created the schema; then re-run this.
 up-local:
 	docker compose --profile localdb up -d --wait db
 	docker compose cp backend/app/store/bootstrap.sql db:/tmp/bootstrap.sql

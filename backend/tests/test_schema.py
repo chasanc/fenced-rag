@@ -90,5 +90,5 @@ def test_verify_schema():
     asyncio.run(db.verify_schema(_APool(str(db.SCHEMA_VERSION))))
     with pytest.raises(RuntimeError, match="bootstrap.sql"):
         asyncio.run(db.verify_schema(_APool("0")))
-    with pytest.raises(RuntimeError, match="none"):
+    with pytest.raises(RuntimeError, match="no schema yet.*make ingest"):
         asyncio.run(db.verify_schema(_APool(None)))

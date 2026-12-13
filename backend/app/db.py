@@ -71,6 +71,10 @@ async def verify_schema(pool: AsyncConnectionPool) -> None:
             row = await cur.fetchone()
         except psycopg.errors.UndefinedTable:
             row = None
-    found = row[0] if row else "none"
-    if found != str(SCHEMA_VERSION):
-        raise _mismatch("schema_version", found, str(SCHEMA_VERSION))
+    if not row:
+        raise RuntimeError(
+            "no schema yet: run `make ingest` (it creates the tables as the owner "
+            "role), then restart the backend"
+        )
+    if row[0] != str(SCHEMA_VERSION):
+        raise _mismatch("schema_version", row[0], str(SCHEMA_VERSION))

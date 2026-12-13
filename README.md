@@ -23,8 +23,14 @@ More detail in [docs/](docs/): [architecture](docs/architecture.md), [rules](doc
 ## Quick start
 
 ```bash
-cp .env.example .env      # add ANTHROPIC_API_KEY
-make up                   # starts db + backend + web (UI on localhost:3000)
+make env                  # .env with generated secrets; then add ANTHROPIC_API_KEY (optional, else a fake LLM)
+                          # and ADMIN_PASSWORD_HASH (`make admin-hash`)
+# Host-side DATABASE_URL / APP_DATABASE_URL (used by `make ingest`) must point at the database:
+#   make up-local -> the throwaway container, port 5433 (DB_PORT)
+#   make up       -> your own Postgres server (bootstrap it with backend/app/store/bootstrap.sql)
+make up-local             # or `make up`; the backend exits until `make ingest` has created the schema
+make ingest               # creates the tables as the owner role and indexes sources/
+make up-local             # again (or `make up`): the backend now starts (UI on localhost:3000)
 curl localhost:8000/api/health
 curl localhost:8000/api/documents   # only the collections you may see; RATE_LIMIT_DOCS caps it
 curl -s localhost:8000/api/chat -H 'content-type: application/json' -d '{"question": "..."}'
@@ -32,6 +38,9 @@ make test
 make eval                 # after `make ingest`: retrieval, refusal and leak checks with the fake LLM
 make stress               # k6 load test, see "Stress test" below
 ```
+
+Docker Desktop on Linux: add the repo folder under Settings > Resources > File sharing, because the
+backend bind-mounts `./sources`.
 
 Put your own PDF, HTML, DOCX, Markdown or text files in `sources/`. The first folder under
 `sources/` is the document's collection (tier); top-level files go to `default`.
