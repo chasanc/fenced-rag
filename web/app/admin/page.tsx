@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { clearSavedChat } from "@/components/chat";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -51,6 +52,7 @@ export default function Admin() {
 
   async function logout() {
     await postJson("/api/admin/logout", {}).catch(() => {});
+    clearSavedChat();
     router.replace("/login");
   }
 

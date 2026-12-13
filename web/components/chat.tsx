@@ -5,6 +5,7 @@ import {
   AssistantRuntimeProvider,
   AuiIf,
   ComposerPrimitive,
+  type ExportedMessageRepository,
   MessagePrimitive,
   ThreadPrimitive,
   useAuiState,
@@ -18,6 +19,14 @@ import { getJson, toTarget, type AdminStats, type ViewTarget } from "@/lib/api";
 import { makeAdapter, type AnswerMeta } from "@/lib/chat-adapter";
 
 type Open = (t: ViewTarget) => void;
+
+// In JS memory only (never web storage): answers may quote restricted documents. A reload or logout clears it.
+let savedThread: ExportedMessageRepository | undefined;
+let savedChosen: string[] = [];
+export function clearSavedChat() {
+  savedThread = undefined;
+  savedChosen = [];
+}
 
 /** Renders line by line: "- " lines become one bullet list, other lines paragraphs; [n] markers become clickable chips (a marker without a source stays plain text). */
 function Answer({ text, meta, open }: { text: string; meta?: AnswerMeta; open: Open }) {
@@ -122,12 +131,20 @@ export function Chat({ onOpen }: { onOpen: Open }) {
   );
   // Only an admin session gets the stats (401 otherwise), so a list here means the tier picker shows.
   const [tiers, setTiers] = useState<AdminStats["collections"]>([]);
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<string[]>(savedChosen);
   picked.current = chosen;
   useEffect(() => {
     getJson<AdminStats>("/api/admin/stats").then((s) => setTiers(s.collections)).catch(() => {});
   }, []);
   const runtime = useLocalRuntime(adapter);
+  // Keep the thread across page switches: restore on mount, save on unmount.
+  useEffect(() => {
+    if (savedThread) runtime.thread.import(savedThread);
+    return () => {
+      savedThread = runtime.thread.export();
+      savedChosen = picked.current;
+    };
+  }, [runtime]);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ThreadPrimitive.Root className="flex h-full min-h-0 flex-col">
