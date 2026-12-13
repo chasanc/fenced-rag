@@ -153,3 +153,7 @@ compose and the backend read literally inside single quotes (a test checks this)
 quotes compose would try to expand it. An empty hash disables the admin. Changing the hash
 signs everyone out. Logins are limited by `RATE_LIMIT_LOGIN` (default 5 per 15 minutes), and
 admin POSTs must come from `PUBLIC_UI_ORIGIN` (default `http://localhost:3000`).
+
+The compose ports are published on 127.0.0.1 only. To open the UI from your LAN, set
+`WEB_BIND=0.0.0.0` and `PUBLIC_UI_ORIGIN=http://<lan-ip>:3000` in `.env`. Plain HTTP over the
+LAN is for browsing; admin login needs HTTPS there (the session cookie is `Secure`).
