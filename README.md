@@ -1,5 +1,7 @@
 # fenced-rag
 
+[![CI](https://github.com/chasanc/fenced-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/chasanc/fenced-rag/actions/workflows/ci.yml)
+
 A reference implementation of a **restricted** RAG chatbot: it answers only from the documents
 you put in `sources/`, cites them, and shows the cited file next to the answer.
 

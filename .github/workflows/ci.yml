@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: pgvector/pgvector:pg17 # same image as docker-compose.yml
+        env:
+          POSTGRES_PASSWORD: ci-superuser-pw # throwaway container, not a secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Dummy values for a throwaway database; nothing here is a secret.
+      TEST_DATABASE_URL: postgresql://postgres:ci-superuser-pw@localhost:5432/postgres
+      DATABASE_URL: postgresql://rag_owner:ci-owner-pw@localhost:5432/rag
+      APP_DATABASE_URL: postgresql://rag_app:ci-app-pw@localhost:5432/rag
+      IP_HASH_KEY: ci-dummy-ip-hash-key
+      FASTEMBED_CACHE_DIR: ${{ github.workspace }}/.fastembed-cache
+      EMBED_MODEL: BAAI/bge-small-en-v1.5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      # The DB tests create and drop their own scratch databases (and the rag_app role) on this server.
+      - run: uv run pytest -q
+      - name: Bootstrap roles and database (same file as a real server)
+        working-directory: .
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: ci-superuser-pw
+        run: >
+          psql -v ON_ERROR_STOP=1 -d postgres -v owner_pw=ci-owner-pw -v app_pw=ci-app-pw
+          -f backend/app/store/bootstrap.sql
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.FASTEMBED_CACHE_DIR }}
+          key: fastembed-${{ env.EMBED_MODEL }}
+      - name: Ingest sources/
+        run: uv run python -m app.ingest.run
+      # Exits 1 on any leaked canary or a metric below the bar.
+      - name: Evals (fake model)
+        run: uv run python -m app.evals --model fake
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22 # web/Dockerfile
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm run build

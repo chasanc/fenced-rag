@@ -1,0 +1,59 @@
+name: Ingest to Neon
+
+# Optional. Re-indexes sources/ into the Neon database with the owner role. Skips (green) without the secret.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "sources/**"
+      - "backend/app/ingest/**"
+      - "backend/app/store/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+      FASTEMBED_CACHE_DIR: ${{ github.workspace }}/.fastembed-cache
+      EMBED_MODEL: BAAI/bge-small-en-v1.5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check for the secret
+        id: gate
+        run: |
+          if [ -z "$NEON_DATABASE_URL" ]; then
+            echo "::notice::NEON_DATABASE_URL is not set; skipping ingest."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.gate.outputs.run == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - if: steps.gate.outputs.run == 'true'
+        run: uv sync --locked
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.FASTEMBED_CACHE_DIR }}
+          key: fastembed-${{ env.EMBED_MODEL }}
+      - if: steps.gate.outputs.run == 'true'
+        name: Ingest sources/
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: uv run python -m app.ingest.run

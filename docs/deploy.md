@@ -29,15 +29,41 @@ into `backend/fastembed_cache/`. Both are gitignored and are included with `incl
 - An Anthropic API key (or leave it unset: the service then answers with the "unavailable" refusal).
 - Locally: `uv`, and this repo with `make` working.
 
+## GitHub setup (once, by the owner)
+
+1. Create the empty repo `chasanc/fenced-rag` on GitHub and push `main`. The `CI` workflow
+   (`.github/workflows/ci.yml`) runs on every push and pull request to `main`: backend tests against a
+   pgvector container, ingest of `sources/` plus the fake-model eval (fails on a leak or refusal regression),
+   and the web type check, lint and build. It needs no secrets.
+2. Secrets (Settings, Secrets and variables, Actions): only `NEON_DATABASE_URL`, and only if you want the
+   optional ingest workflow (below). Do not add the Vercel variables here.
+3. Optional settings: a branch protection rule on `main` that requires the `CI` checks (commits go straight
+   to `main` today, so this only matters once you use pull requests); Dependabot version updates for `pip`,
+   `npm` and `github-actions` (the workflow actions are pinned to commit SHAs, so they never move on their own).
+4. Vercel environment variables go in the Vercel dashboard (section 2), not in GitHub.
+
 ## 1. Bootstrap Neon
+
+The schema version is 3, and a fresh Neon database has nothing to migrate: bootstrap the roles once, then
+ingest.
 
 1. In the Neon SQL editor, as the project owner role, run `backend/app/store/bootstrap-neon.sql` after
    replacing `<hex-app-password>` with a long random password. It creates the `rag_app` login role, the
    `vector` extension and the schema grants. It is safe to re-run.
 2. Locally put the **direct** (non-pooler) owner URL in `.env` as `DATABASE_URL`.
 3. Run `make ingest`. It applies `schema.sql` (tables and `rag_app` grants) and indexes `sources/`.
-   Embeddings are the same local model, so nothing is re-embedded on the server.
+   Embeddings are the same local model, so nothing is re-embedded on the server. To let GitHub do this
+   instead, use the ingest workflow below.
 4. The deployed API uses the **pooled** (`-pooler`) URL with the `rag_app` role as `APP_DATABASE_URL`.
+
+### Optional: ingest from GitHub Actions
+
+`.github/workflows/ingest.yml` runs the same ingest against Neon on `workflow_dispatch` and on pushes to
+`main` that touch `sources/**`, `backend/app/ingest/**` or `backend/app/store/**`. Add the repository secret
+`NEON_DATABASE_URL` (the **direct** owner URL; the workflow passes it as `DATABASE_URL`). Without the secret
+the job ends green with a notice, so forks and the first push are not affected. Only changed files are
+re-indexed. Bootstrap (step 1 above) still has to be done by hand once. If the schema version changes, the
+backend refuses to start on an old database: recreate it and re-run the workflow.
 
 ## 2. Environment variables (names only)
 
@@ -64,7 +90,13 @@ Vercel sets `VERCEL` itself; the backend then skips the hourly cleanup loop and 
 
 ## 3. Deploy
 
-Run these yourself; they need your account.
+Main path, in the Vercel dashboard (needs your account): Add New, Project, import `chasanc/fenced-rag` through
+the GitHub integration. Keep the Root Directory at the repo root and set the Framework Preset to `Services`
+(or let it pick that up from `vercel.json`). Add the variables from section 2 before the first build. After
+that every push to `main` deploys to production and every pull request gets a preview URL. Set
+`PUBLIC_UI_ORIGIN` once the production domain is known, then redeploy.
+
+Alternative without the integration, from your machine:
 
 ```
 vercel link
@@ -73,9 +105,8 @@ vercel deploy              # preview
 vercel deploy --prod
 ```
 
-In the project settings, the Framework Preset must be `Services` (or let the CLI/dashboard pick it up from
-`vercel.json`) and the Root Directory must be the repo root. To see what is in the bundle, set
-`VERCEL_ANALYZE_BUILD_OUTPUT=1` and redeploy.
+To see what is in the bundle, set `VERCEL_ANALYZE_BUILD_OUTPUT=1` and redeploy. Previews share the Neon
+database with production unless you give Preview its own `APP_DATABASE_URL` (a Neon branch works well).
 
 Local check of both services without an account: `vercel dev --local --listen 3200`. It needs no login or
 link and runs Next.js and uvicorn (with the backend `.venv`). It does not run the build step, so run
@@ -141,7 +172,7 @@ If Deployment Protection is on, preview URLs need a bypass token; use the produc
   may deliver twice; the deletes are idempotent.
 - **Neon Free.** Scales to zero after 5 minutes idle, so the first query after idle is slower and the UNLOGGED
   `rate_limits` rows are lost (counters reset).
-- **Services is Beta**, with no GA SLA. Fallback is two projects (see the plan's deployment section).
+- **Services is Beta**, with no GA SLA. Fallback is two Vercel projects (web and api, each with its own root directory).
 - **Hobby terms** are non-commercial; check them before using this for anything commercial.
 
 ## Docs relied on
