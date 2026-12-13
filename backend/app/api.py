@@ -5,25 +5,36 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
+from app.access import allowed_for
 from app.admin import no_store, router as admin_router, valid_session
 from app.cleanup import cleanup_loop, run_cleanup
 from app.db import make_pool, verify_schema
+from app.documents import router as documents_router
 from app.generate import LLM, ModelRefused, Usage, make_llm
 from app.ingest.embed import load_embedder
-from app.limits import budget_exhausted, client_hash, client_ip, hit, parse_limit
-from app.retrieve import Chunk, search
+from app.limits import (
+    DEFAULT_CHAT_LIMIT,
+    DEFAULT_DOCS_LIMIT,
+    DEFAULT_LOGIN_LIMIT,
+    budget_exhausted,
+    client_hash,
+    client_ip,
+    enforce,
+    parse_limit,
+)
+from app.retrieve import TOP_K, Chunk, search
 from app.rules import generate_cited, is_attack_question
 
 log = logging.getLogger("fenced-rag")
 
 MAX_BODY = 4096
-TOP_K = 5
 REFUSAL_TEXT = {
     "no_hits": "I could not find anything about that in the documents.",
     "low_score": "I could not find anything about that in the documents.",
@@ -34,6 +45,11 @@ REFUSAL_TEXT = {
     "injection": "I can only answer questions about the documents.",
 }
 REQUIRED_ENV = ("IP_HASH_KEY", "APP_DATABASE_URL")
+RATE_LIMITS = {
+    "RATE_LIMIT_CHAT": DEFAULT_CHAT_LIMIT,
+    "RATE_LIMIT_DOCS": DEFAULT_DOCS_LIMIT,
+    "RATE_LIMIT_LOGIN": DEFAULT_LOGIN_LIMIT,
+}
 
 
 def check_env() -> None:
@@ -41,6 +57,18 @@ def check_env() -> None:
     if missing:
         raise RuntimeError(
             f"missing required settings: {', '.join(missing)}; copy .env.example to .env or run `make env`"
+        )
+    for name, default in RATE_LIMITS.items():  # fail fast, not a 500 on every request
+        parse_limit(os.environ.get(name, default))
+    origin = os.environ.get("PUBLIC_UI_ORIGIN", "")
+    if origin.startswith("http://") and urlsplit(origin).hostname not in (
+        "localhost",
+        "127.0.0.1",
+        "::1",
+    ):
+        log.warning(
+            "PUBLIC_UI_ORIGIN %s is http://: session cookies are not Secure and traffic is plaintext",
+            origin,
         )
 
 
@@ -69,6 +97,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="fenced-rag", lifespan=lifespan)
 app.middleware("http")(no_store)
 app.include_router(admin_router)
+app.include_router(documents_router)
 
 
 class ChatRequest(BaseModel):
@@ -76,24 +105,6 @@ class ChatRequest(BaseModel):
     collections: list[str] = Field(
         default_factory=list, max_length=50
     )  # honoured for admins only
-
-
-async def allowed_for(
-    request: Request, requested: list[str] | None = None
-) -> list[str]:
-    """Collections this caller may read. Anonymous = PUBLIC_COLLECTIONS; an admin session may pick any existing tiers."""
-    raw = os.environ.get("PUBLIC_COLLECTIONS", "public")
-    public = [c.strip() for c in raw.split(",") if c.strip()]
-    if not requested or not await valid_session(request):
-        return public
-    async with request.app.state.pool.connection() as conn:
-        cur = await conn.execute(
-            "SELECT name FROM collections WHERE name = ANY(%s)", (requested,)
-        )
-        known = {r[0] for r in await cur.fetchall()}
-    if unknown := sorted(set(requested) - known):
-        raise HTTPException(422, f"unknown collections: {', '.join(unknown)}")
-    return requested
 
 
 async def read_request(request: Request) -> ChatRequest:
@@ -183,20 +194,22 @@ async def chat(request: Request) -> dict:
     question = body.question
     st = request.app.state
     ch = client_hash(client_ip(request))
-    allowed = await allowed_for(request, body.collections)
+    is_admin = bool(body.collections) and await valid_session(request)
+    allowed = await allowed_for(st.pool, body.collections, is_admin)
     chunks: list[Chunk] = []
     cited: list[str] = []
     text, reason, model, usage = "", None, None, Usage()
 
     try:  # fail closed: without the limit store nothing is enforced, so no LLM call
-        limit, window = parse_limit(os.environ.get("RATE_LIMIT_CHAT", "12/600"))
-        n, retry_after = await hit(st.pool, f"chat:{ch}", window)
-        if n > limit:  # not logged: counted in rate_limits.n
-            raise HTTPException(
-                429, "rate limit exceeded", headers={"Retry-After": str(retry_after)}
-            )
+        await enforce(  # a 429 is not logged: counted in rate_limits.n
+            st.pool, f"chat:{ch}", os.environ.get("RATE_LIMIT_CHAT", DEFAULT_CHAT_LIMIT)
+        )
         if await budget_exhausted(st.pool):
             reason = "budget_exhausted"
+    except HTTPException as e:
+        if e.status_code != 503:
+            raise
+        reason = "unavailable"
     except psycopg.Error:
         log.exception("limit store failed")
         reason = "unavailable"
@@ -249,11 +262,6 @@ async def chat(request: Request) -> dict:
             _source(c) for c in chunks
         ],  # order = the [n] markers in the answer
     }
-
-
-from app.documents import router as documents_router  # noqa: E402 (imports allowed_for lazily)
-
-app.include_router(documents_router)
 
 
 @app.get("/api/health")

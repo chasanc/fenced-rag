@@ -13,6 +13,7 @@ EF_SEARCH = 80
 # corpus (13 Dec 2026): lowest answerable question scores 0.612, highest off-corpus one 0.612 (a 0.0004 gap), so
 # no threshold separates them cleanly; 0.60 never refuses an answerable question and refuses 19 of 20 off-corpus ones.
 DEFAULT_MIN_SCORE = 0.60
+TOP_K = 5
 
 
 @dataclass

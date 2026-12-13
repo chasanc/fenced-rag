@@ -2,12 +2,18 @@
 
 import hashlib
 import hmac
+import logging
 import os
 
-from fastapi import Request
+import psycopg
+from fastapi import HTTPException, Request
 from psycopg_pool import AsyncConnectionPool
 
+log = logging.getLogger("fenced-rag")
+
 DEFAULT_CHAT_LIMIT = "12/600"
+DEFAULT_DOCS_LIMIT = "120/60"
+DEFAULT_LOGIN_LIMIT = "5/900"
 DEFAULT_TOKEN_CAP = 2_000_000
 
 
@@ -48,6 +54,24 @@ async def hit(pool: AsyncConnectionPool, key: str, window: int) -> tuple[int, in
         )
         n, retry = await cur.fetchone()
     return n, max(retry, 1)
+
+
+def unavailable() -> HTTPException:
+    return HTTPException(503, "service unavailable")
+
+
+async def enforce(pool: AsyncConnectionPool, key: str, spec: str) -> None:
+    """Count one request against `spec` ('N/SECONDS'). Fails closed: 503 when the store errors, 429 + Retry-After over the limit."""
+    limit, window = parse_limit(spec)
+    try:
+        n, retry_after = await hit(pool, key, window)
+    except psycopg.Error as e:
+        log.exception("limit store failed")
+        raise unavailable() from e
+    if n > limit:
+        raise HTTPException(
+            429, "rate limit exceeded", headers={"Retry-After": str(retry_after)}
+        )
 
 
 def token_cap() -> int:

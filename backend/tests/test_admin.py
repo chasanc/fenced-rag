@@ -11,7 +11,7 @@ import pytest
 from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 
-from app import admin, api
+from app import admin, api, limits
 
 ORIGIN = "http://localhost:3000"
 
@@ -82,7 +82,7 @@ def test_login_with_unset_hash_or_wrong_password_is_401(client, monkeypatch):
     async def hit(pool, key, window):
         return 1, 5
 
-    monkeypatch.setattr(admin, "hit", hit)
+    monkeypatch.setattr(limits, "hit", hit)
     body = {"password": "x"}
     monkeypatch.delenv("ADMIN_PASSWORD_HASH", raising=False)
     assert (
@@ -104,7 +104,7 @@ def test_login_fails_closed_when_the_counter_store_errors(client, monkeypatch):
     async def broken(pool, key, window):
         raise psycopg.OperationalError("down")
 
-    monkeypatch.setattr(admin, "hit", broken)
+    monkeypatch.setattr(limits, "hit", broken)
     r = client.post(
         "/api/admin/login", json={"password": "x"}, headers={"Origin": ORIGIN}
     )

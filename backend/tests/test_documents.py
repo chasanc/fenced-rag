@@ -7,7 +7,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from app import api, documents
+from app import api, documents, limits
 
 ID = "0123456789abcdef"
 
@@ -55,7 +55,7 @@ def setup(monkeypatch, tmp_path):
             raise psycopg.OperationalError("down")
         return counter.n, 7
 
-    monkeypatch.setattr(documents, "hit", hit)
+    monkeypatch.setattr(limits, "hit", hit)
 
     def make(rows):
         api.app.state.pool = _Pool(rows)

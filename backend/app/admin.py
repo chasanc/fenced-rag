@@ -12,15 +12,19 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from app.access import DEFAULT_PUBLIC_COLLECTIONS
 from app.limits import (
+    DEFAULT_CHAT_LIMIT,
+    DEFAULT_DOCS_LIMIT,
+    DEFAULT_LOGIN_LIMIT,
     DEFAULT_TOKEN_CAP,
     client_hash,
     client_ip,
-    hit,
-    parse_limit,
+    enforce,
     token_cap,
+    unavailable,
 )
-from app.retrieve import DEFAULT_MIN_SCORE
+from app.retrieve import DEFAULT_MIN_SCORE, TOP_K
 
 log = logging.getLogger("fenced-rag")
 
@@ -42,10 +46,6 @@ def fingerprint(h: str) -> str:
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
-
-
-def unavailable() -> HTTPException:
-    return HTTPException(503, "service unavailable")
 
 
 async def valid_session(request: Request) -> bool:
@@ -107,18 +107,12 @@ class Login(BaseModel):
 
 @router.post("/login", dependencies=[Depends(check_origin)])
 async def login(request: Request, body: Login, response: Response) -> dict:
-    limit, window = parse_limit(os.environ.get("RATE_LIMIT_LOGIN", "5/900"))
-    try:  # fail closed: without the counter store an attacker could guess without limit
-        n, retry_after = await hit(
-            request.app.state.pool, f"login:{client_hash(client_ip(request))}", window
-        )
-    except psycopg.Error:
-        log.exception("limit store failed")
-        raise unavailable()
-    if n > limit:
-        raise HTTPException(
-            429, "rate limit exceeded", headers={"Retry-After": str(retry_after)}
-        )
+    # fail closed: without the counter store an attacker could guess without limit
+    await enforce(
+        request.app.state.pool,
+        f"login:{client_hash(client_ip(request))}",
+        os.environ.get("RATE_LIMIT_LOGIN", DEFAULT_LOGIN_LIMIT),
+    )
     h = password_hash()
     try:
         await asyncio.to_thread(ph.verify, h or DUMMY_HASH, body.password)
@@ -224,10 +218,10 @@ CONFIG_DEFAULTS = {
     "LLM_MODEL": "claude-haiku-5-5",
     "EMBED_MODEL": "BAAI/bge-small-en-v1.5",
     "RETRIEVE_MIN_SCORE": str(DEFAULT_MIN_SCORE),
-    "PUBLIC_COLLECTIONS": "public",
-    "RATE_LIMIT_CHAT": "12/600",
-    "RATE_LIMIT_DOCS": "120/60",
-    "RATE_LIMIT_LOGIN": "5/900",
+    "PUBLIC_COLLECTIONS": DEFAULT_PUBLIC_COLLECTIONS,
+    "RATE_LIMIT_CHAT": DEFAULT_CHAT_LIMIT,
+    "RATE_LIMIT_DOCS": DEFAULT_DOCS_LIMIT,
+    "RATE_LIMIT_LOGIN": DEFAULT_LOGIN_LIMIT,
     "MONTHLY_TOKEN_CAP": str(DEFAULT_TOKEN_CAP),
     "QUERY_LOG_RETENTION_DAYS": "90",
     "ADMIN_SESSION_HOURS": "12",
@@ -236,8 +230,6 @@ CONFIG_DEFAULTS = {
 
 @admin.get("/config")
 async def config() -> dict:
-    from app.api import TOP_K  # late: api.py includes this router
-
     return {
         **{k: os.environ.get(k) or d for k, d in CONFIG_DEFAULTS.items()},
         "TOP_K": TOP_K,

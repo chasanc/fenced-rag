@@ -14,8 +14,15 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
+from app.access import allowed_for
 from app.admin import valid_session
-from app.limits import client_hash, client_ip, hit, parse_limit
+from app.limits import (
+    DEFAULT_DOCS_LIMIT,
+    client_hash,
+    client_ip,
+    enforce,
+    unavailable,
+)
 
 log = logging.getLogger("fenced-rag")
 
@@ -28,28 +35,21 @@ def NOT_FOUND() -> HTTPException:  # same body for unknown, malformed and fenced
 
 async def rate_limit(request: Request) -> None:
     """Shared `doc:` window for all three routes; fails closed (503) when the limit store errors."""
-    limit, window = parse_limit(os.environ.get("RATE_LIMIT_DOCS", "120/60"))
-    try:
-        n, retry_after = await hit(
-            request.app.state.pool, f"doc:{client_hash(client_ip(request))}", window
-        )
-    except psycopg.Error:
-        log.exception("limit store failed")
-        raise HTTPException(503, "service unavailable")
-    if n > limit:
-        raise HTTPException(
-            429, "rate limit exceeded", headers={"Retry-After": str(retry_after)}
-        )
+    await enforce(
+        request.app.state.pool,
+        f"doc:{client_hash(client_ip(request))}",
+        os.environ.get("RATE_LIMIT_DOCS", DEFAULT_DOCS_LIMIT),
+    )
 
 
 router = APIRouter(prefix="/api/documents", dependencies=[Depends(rate_limit)])
 
 
-async def allowed(request: Request) -> list[str]:
-    from app.api import allowed_for  # late: api.py includes this router
-
+async def allowed(request: Request, is_admin: bool | None = None) -> list[str]:
     requested = [c for c in request.query_params.get("collections", "").split(",") if c]
-    return await allowed_for(request, requested)
+    if is_admin is None:
+        is_admin = bool(requested) and await valid_session(request)
+    return await allowed_for(request.app.state.pool, requested, is_admin)
 
 
 def resolve_source(root: Path, rel: str) -> Path:
@@ -65,7 +65,7 @@ async def find(request: Request, doc_id: str) -> Path:
     if not ID_RE.fullmatch(doc_id):
         raise NOT_FOUND()
     # An admin may open a file from any tier (the id is an unguessable hash of the path).
-    fence = None if await valid_session(request) else await allowed(request)
+    fence = None if await valid_session(request) else await allowed(request, False)
     try:
         async with request.app.state.pool.connection() as conn:
             cur = await conn.execute(
@@ -75,7 +75,7 @@ async def find(request: Request, doc_id: str) -> Path:
             row = await cur.fetchone()
     except psycopg.Error:
         log.exception("document lookup failed")
-        raise HTTPException(503, "service unavailable")
+        raise unavailable()
     if not row:
         raise NOT_FOUND()
     return resolve_source(Path(os.environ.get("SOURCES_DIR", "../sources")), row[0])
@@ -96,7 +96,7 @@ async def list_documents(request: Request) -> list[dict]:
             rows = await cur.fetchall()
     except psycopg.Error:
         log.exception("document list failed")
-        raise HTTPException(503, "service unavailable")
+        raise unavailable()
     return [
         {
             "doc_id": i,

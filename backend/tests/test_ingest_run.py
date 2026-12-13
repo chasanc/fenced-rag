@@ -1,4 +1,7 @@
+import hashlib
 from pathlib import Path
+
+import pytest
 
 from app.db import SCHEMA_VERSION
 from app.ingest.run import (
@@ -6,6 +9,7 @@ from app.ingest.run import (
     diff,
     display_name_of,
     doc_id,
+    run,
     scan,
     title_of,
 )
@@ -51,3 +55,29 @@ def test_diff_classifies_new_changed_unchanged_removed():
     found = {"new": "1", "chg": "2b", "same": "3"}
     stored = {"chg": "2a", "same": "3", "gone": "4"}
     assert diff(found, stored) == (["new"], ["chg"], ["same"], ["gone"])
+
+
+class _Conn:
+    """Stub connection: only the documents listing; fails the test on any other SQL."""
+
+    def __init__(self, stored):
+        self.stored = stored
+
+    def execute(self, sql, *a):
+        assert sql.startswith("SELECT path"), sql
+        return type("R", (), {"fetchall": lambda s: list(self.stored.items())})()
+
+
+def test_run_aborts_on_missing_or_empty_root(tmp_path):
+    with pytest.raises(SystemExit, match="not a directory"):
+        run(_Conn({}), None, tmp_path / "nope")
+    with pytest.raises(SystemExit, match="no supported files"):
+        run(_Conn({"a.md": "1"}), None, tmp_path)
+
+
+def test_run_aborts_when_most_documents_would_be_removed(tmp_path):
+    (tmp_path / "keep.md").write_text("x")
+    sha = hashlib.sha256(b"x").hexdigest()
+    stored = {"keep.md": sha, "a.md": "1", "b.md": "2"}
+    with pytest.raises(SystemExit, match="--prune"):
+        run(_Conn(stored), None, tmp_path)

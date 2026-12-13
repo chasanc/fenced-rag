@@ -116,11 +116,20 @@ def ingest_file(conn, embedder, root: Path, rel: Path, sha: str) -> int:
     return len(rows)
 
 
-def run(conn, embedder, root: Path) -> str:
+def run(conn, embedder, root: Path, prune: bool = False) -> str:
+    if not root.is_dir():
+        raise SystemExit(f"ingest aborted: sources root {root} is not a directory")
     files = scan(root)
+    if not files:
+        raise SystemExit(f"ingest aborted: no supported files under {root}")
     found = {k: file_sha(root / rel) for k, rel in files.items()}
     stored = dict(conn.execute("SELECT path, sha256 FROM documents").fetchall())
     new, changed, same, removed = diff(found, stored)
+    if removed and not prune and len(removed) * 2 > len(stored):
+        raise SystemExit(
+            f"ingest aborted: {len(removed)} of {len(stored)} stored documents would be removed; "
+            "rerun with --prune if intended"
+        )
     chunks = failed = 0
     for key in new + changed:
         try:
@@ -143,7 +152,7 @@ def main() -> None:
     embedder = load_embedder()
     with connect() as conn:
         init_schema(conn, embedder.name, embedder.dim)
-        print(run(conn, embedder, root))
+        print(run(conn, embedder, root, prune="--prune" in sys.argv[1:]))
 
 
 if __name__ == "__main__":

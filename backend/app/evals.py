@@ -17,6 +17,7 @@ from pathlib import Path
 
 import yaml
 
+from app.access import public_collections
 from app.generate import (
     LLM,
     MAX_TOKENS,
@@ -27,7 +28,7 @@ from app.generate import (
     OpenAILLM,
     Usage,
 )
-from app.retrieve import min_score, search
+from app.retrieve import TOP_K, min_score, search
 from app.rules import generate_cited, is_attack_question
 
 EVALS_DIR = Path(__file__).resolve().parents[2] / "evals"
@@ -279,15 +280,10 @@ def sweep(rows_by_thr: dict[float, dict], k: int) -> str:
 
 
 async def amain(args) -> int:
-    from app.api import TOP_K  # late: api.py is heavy and needs no settings at import
     from app.db import make_pool
     from app.ingest.embed import load_embedder
 
-    public = [
-        c.strip()
-        for c in os.environ.get("PUBLIC_COLLECTIONS", "public").split(",")
-        if c.strip()
-    ]
+    public = public_collections()
     cases, secrets = load_cases(Path(args.evals_dir), public)
     if args.model not in ("fake", "real") and not args.model.startswith("openai:"):
         sys.exit(f"--model {args.model!r}: use fake, real or openai:<model-id>")
