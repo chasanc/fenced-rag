@@ -4,8 +4,8 @@ RUN useradd --create-home --uid 1000 app
 WORKDIR /app
 RUN chown app:app /app
 USER app
-COPY --chown=app:app pyproject.toml ./
-RUN uv sync --no-dev
+COPY --chown=app:app pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
 COPY --chown=app:app app ./app
 # X-Forwarded-For is honoured only from the proxies in FORWARDED_ALLOW_IPS (compose sets it from TRUSTED_PROXIES).
-CMD ["uv", "run", "uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+CMD ["uv", "run", "--no-sync", "uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
