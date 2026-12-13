@@ -35,31 +35,37 @@ def sql(url, query, params=()):
         return cur.fetchall() if cur.description else None
 
 
-async def login(c, password=None, host=None):
-    return await c.post(
+async def login(c, password=None):
+    r = await c.post(
         "/api/admin/login",
         json={"password": password or PASSWORD},
-        headers={"Origin": ORIGIN, **({"host": host} if host else {})},
+        headers={"Origin": os.environ["PUBLIC_UI_ORIGIN"]},
     )
+    c.cookies.clear()  # tests send the cookie by hand via session(), so "anonymous" calls stay anonymous
+    return r
 
 
 def session(
     r,
-):  # the browser would send this back; the client's own jar ignores Secure cookies on http://t
+):  # the browser would send this back; login() empties the client's own jar
     return {"cookie": r.headers["set-cookie"].split(";")[0], "Origin": ORIGIN}
 
 
-def test_login_sets_a_safe_cookie_and_stores_only_the_token_hash(scratch):
+def test_login_sets_a_safe_cookie_and_stores_only_the_token_hash(scratch, monkeypatch):
     async def go(c):
-        local = await login(c, host="localhost")
-        remote = await login(c)
-        return local, remote
+        monkeypatch.setenv("PUBLIC_UI_ORIGIN", "http://192.168.1.3:3000")
+        plain = await login(c)
+        monkeypatch.setenv("PUBLIC_UI_ORIGIN", "https://rag.example.com")
+        secure = await login(c)
+        return plain, secure
 
-    local, remote = call(scratch, go)
-    cookie = local.headers["set-cookie"]
+    plain, secure = call(scratch, go)
+    cookie = plain.headers["set-cookie"]
     assert "HttpOnly" in cookie and "SameSite=strict" in cookie and "Path=/" in cookie
-    assert "Secure" not in cookie
-    assert "Secure" in remote.headers["set-cookie"]
+    assert (
+        "Secure" not in cookie
+    )  # Secure follows PUBLIC_UI_ORIGIN, not the Host the backend sees
+    assert "Secure" in secure.headers["set-cookie"]
     token = cookie.split(";")[0].split("=", 1)[1]
     stored = {r[0] for r in sql(scratch, "SELECT token_hash FROM admin_sessions")}
     assert hashlib.sha256(token.encode()).hexdigest() in stored and token not in stored

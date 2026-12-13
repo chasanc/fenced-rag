@@ -26,7 +26,6 @@ log = logging.getLogger("fenced-rag")
 
 COOKIE = "admin_session"
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
-LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 ph = PasswordHasher()
 DUMMY_HASH = ph.hash(
     "dummy"
@@ -73,12 +72,15 @@ async def valid_session(request: Request) -> bool:
     return row is not None
 
 
+def ui_origin() -> str:
+    return os.environ.get("PUBLIC_UI_ORIGIN", "http://localhost:3000").rstrip("/")
+
+
 def check_origin(request: Request) -> None:
     """State-changing requests must come from the UI origin (no CORS headers are ever sent)."""
     if request.method not in STATE_CHANGING:
         return
-    want = os.environ.get("PUBLIC_UI_ORIGIN", "http://localhost:3000").rstrip("/")
-    if request.headers.get("origin") != want:
+    if request.headers.get("origin") != ui_origin():
         raise HTTPException(403, "bad origin")
 
 
@@ -144,7 +146,7 @@ async def login(request: Request, body: Login, response: Response) -> dict:
         httponly=True,
         samesite="strict",
         path="/",
-        secure=request.url.hostname not in LOCAL_HOSTS,
+        secure=ui_origin().startswith("https://"),  # the backend only sees the proxy's Host
     )
     return {"ok": True}
 
@@ -160,7 +162,7 @@ async def logout(request: Request, response: Response) -> dict:
     except psycopg.Error:
         log.exception("could not delete admin session")
         raise unavailable()
-    response.delete_cookie(COOKIE, path="/")
+    response.delete_cookie(COOKIE, path="/", secure=ui_origin().startswith("https://"))
     return {"ok": True}
 
 

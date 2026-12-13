@@ -76,7 +76,7 @@ Set these in the Vercel project (Settings, Environment Variables), for Productio
 | `ANTHROPIC_API_KEY` | LLM access. |
 | `ADMIN_PASSWORD_HASH` | argon2id hash from `make admin-hash`. Keep the quoting exactly as printed. |
 | `CRON_SECRET` | Random string, letters and digits only. Vercel sends it as `Authorization: Bearer ...` to the cron route. |
-| `PUBLIC_UI_ORIGIN` | The deployment's public origin (admin POST Origin check). Needs the final domain, so set it after the first deploy and redeploy. |
+| `PUBLIC_UI_ORIGIN` | The deployment's public origin (admin POST Origin check). Must be the `https://` origin: the admin session cookie is `Secure` only then. Needs the final domain, so set it after the first deploy and redeploy. |
 | `PUBLIC_COLLECTIONS` | Tiers anonymous callers may read (default `public`). |
 | `SOURCES_DIR` | `sources` (the copy bundled by the build step). |
 | `FASTEMBED_CACHE_DIR` | `fastembed_cache` (relative to the function working directory, unverified). |

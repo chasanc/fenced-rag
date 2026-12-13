@@ -62,7 +62,7 @@ Limits are fixed windows kept in Postgres (`N/SECONDS`). Clients are the HMAC of
 One admin, password only (`make admin-hash` prints the argon2id hash for `ADMIN_PASSWORD_HASH`; an
 empty hash disables the admin).
 
-- **Session**: login sets an `HttpOnly`, `SameSite=Strict` cookie (`Secure` except on localhost);
+- **Session**: login sets an `HttpOnly`, `SameSite=Strict` cookie (`Secure` iff `PUBLIC_UI_ORIGIN` is https);
   the server stores only the SHA-256 of the token in `admin_sessions`, valid `ADMIN_SESSION_HOURS`
   (default 12). Logout deletes the row.
 - **Origin**: POST, PUT, PATCH and DELETE must send `Origin` equal to `PUBLIC_UI_ORIGIN` (default
