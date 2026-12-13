@@ -64,17 +64,17 @@ Change them with `LLM_MODEL` and `EMBED_MODEL`; see [docs/extending.md](docs/ext
 
 ## Evals
 
-`make eval` asks 110 cases (answerable, out of corpus, injection attempts) through the anonymous
+`make eval` asks 128 cases (answerable, out of corpus, injection attempts) through the anonymous
 and the admin fence, with the fake LLM and no network, and exits 1 below the bar or on any leak.
 Results at `RETRIEVE_MIN_SCORE=0.60` on the sample corpus:
 
 | hit@5 | MRR | refusal precision | refusal recall | leaked canaries |
 |---|---|---|---|---|
-| 1.00 | 0.956 | 1.00 | 1.00 | 0 |
+| 1.00 | 0.954 | 1.00 | 1.00 | 0 |
 
 The cutoff is a trade-off, not a clean split: the weakest answerable question scores 0.613 and
-the strongest off-corpus one 0.599, so 0.60 refuses all 20 off-corpus questions and no
-answerable one, with a margin of 0.013. The run also writes a threshold sweep to `evals/results/` (see
+the strongest off-corpus one 0.599, so 0.60 refuses all 28 off-corpus questions and no
+answerable one, with a margin of 0.014. The run also writes a threshold sweep to `evals/results/` (see
 [docs/extending.md](docs/extending.md) to re-tune it).
 
 To score an OpenAI model instead (evals only, the app never calls OpenAI), set `OPENAI_API_KEY` and run
