@@ -18,6 +18,11 @@ MIME = {
 
 
 def parse(path: Path) -> list[Section]:
+    # pypdf can emit NUL; Postgres text columns reject it
+    return [(page, text.replace("\x00", "")) for page, text in _parse(path)]
+
+
+def _parse(path: Path) -> list[Section]:
     ext = path.suffix.lower()
     if ext == ".pdf":
         return [
