@@ -8,6 +8,7 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "pgvector>=0.3",
   "pypdf>=7.3.1",
+  "fonttools>=4.50", # pypdf needs it to decode the encoding of CFF Type1 fonts
   "selectolax>=1.0.2",
   "python-docx>=1.2.0",
   "psycopg-pool>=3.3.4",
