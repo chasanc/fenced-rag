@@ -1,4 +1,6 @@
 import hashlib
+import os
+import signal
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,7 @@ from app.ingest.run import (
     diff,
     display_name_of,
     doc_id,
+    fmt_duration,
     run,
     scan,
     title_of,
@@ -81,3 +84,64 @@ def test_run_aborts_when_most_documents_would_be_removed(tmp_path):
     stored = {"keep.md": sha, "a.md": "1", "b.md": "2"}
     with pytest.raises(SystemExit, match="--prune"):
         run(_Conn(stored), None, tmp_path)
+
+
+def test_run_stops_after_current_file_on_ctrl_c_and_skips_removal(
+    tmp_path, monkeypatch
+):
+    for name in ("a.md", "b.md", "s1.md", "s2.md"):
+        (tmp_path / name).write_text("x")
+    sha = hashlib.sha256(b"x").hexdigest()
+    stored = {
+        "s1.md": sha,
+        "s2.md": sha,
+        "gone.md": "1",
+    }  # _Conn fails the test on a DELETE
+    ingested = []
+
+    def fake_ingest(conn, embedder, root, rel, sha):
+        ingested.append(rel.name)
+        os.kill(os.getpid(), signal.SIGINT)  # handler only sets the flag
+        return 1
+
+    monkeypatch.setattr("app.ingest.run.ingest_file", fake_ingest)
+    before = signal.getsignal(signal.SIGINT)
+    summary = run(_Conn(stored), None, tmp_path)
+    assert ingested == ["a.md"]
+    assert summary.startswith("interrupted after 1 of 2 files; ")
+    assert signal.getsignal(signal.SIGINT) is before
+
+
+def test_fmt_duration():
+    assert fmt_duration(0) == "00:00"
+    assert fmt_duration(65.9) == "01:05"
+    assert fmt_duration(3599) == "59:59"
+    assert fmt_duration(3661) == "1:01:01"
+
+
+def test_run_prints_header_and_one_progress_line_per_file(
+    tmp_path, monkeypatch, capsys
+):
+    (tmp_path / "a.md").write_text("x")
+    (tmp_path / "b.md").write_text("y")
+
+    def fake_ingest(conn, embedder, root, rel, sha):
+        if rel.name == "b.md":
+            raise ValueError("boom")
+        return 3
+
+    monkeypatch.setattr("app.ingest.run.ingest_file", fake_ingest)
+    summary = run(_Conn({}), None, tmp_path)
+    err = capsys.readouterr().err.splitlines()
+    assert (
+        err[0]
+        == "ingest: 2 files found: 2 new, 0 changed, 0 unchanged (skipped), 0 to remove"
+    )
+    assert "failed b.md: boom" in err
+    assert sum(l.startswith("[") for l in err) == 2
+    assert any(l.startswith("[1/2 50%] ok  a.md  chunks=3") for l in err)
+    assert any(
+        l.startswith("[2/2 100%] failed  b.md  chunks=0") and "failed=1" in l
+        for l in err
+    )
+    assert summary.endswith("failed 1; 3 chunks written")

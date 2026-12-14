@@ -3,7 +3,9 @@
 import hashlib
 import os
 import re
+import signal
 import sys
+import time
 from pathlib import Path
 
 from app.db import FTS_CONFIG, connect, init_schema
@@ -133,6 +135,13 @@ def ingest_file(conn, embedder, root: Path, rel: Path, sha: str) -> int:
     return len(rows)
 
 
+def fmt_duration(seconds: float) -> str:
+    """Seconds -> mm:ss, or h:mm:ss from one hour."""
+    m, s = divmod(int(seconds), 60)
+    h, m = divmod(m, 60)
+    return f"{h}:{m:02}:{s:02}" if h else f"{m:02}:{s:02}"
+
+
 def run(conn, embedder, root: Path, prune: bool = False) -> str:
     if not root.is_dir():
         raise SystemExit(f"ingest aborted: sources root {root} is not a directory")
@@ -147,21 +156,65 @@ def run(conn, embedder, root: Path, prune: bool = False) -> str:
             f"ingest aborted: {len(removed)} of {len(stored)} stored documents would be removed; "
             "rerun with --prune if intended"
         )
+    print(
+        f"ingest: {len(files)} files found: {len(new)} new, {len(changed)} changed, "
+        f"{len(same)} unchanged (skipped), {len(removed)} to remove",
+        file=sys.stderr,
+    )
     chunks = failed = 0
-    for key in new + changed:
-        try:
-            chunks += ingest_file(conn, embedder, root, files[key], found[key])
-        except Exception as e:  # one bad file must not abort the run
-            failed += 1
-            print(f"failed {key}: {e}", file=sys.stderr)
+    todo = new + changed
+    start = time.monotonic()
+    stop = False
+    done = 0
+
+    def on_sigint(signum, frame):
+        nonlocal stop
+        if stop:  # second Ctrl+C: abort as before
+            signal.signal(signal.SIGINT, previous)
+            signal.default_int_handler(signum, frame)
+        stop = True
+        print(
+            "Ctrl+C: finishing the current file, then stopping (press again to abort now)",
+            file=sys.stderr,
+        )
+
+    try:
+        previous = signal.signal(signal.SIGINT, on_sigint)
+    except ValueError:  # not the main thread: run without the handler
+        previous = None
+    try:
+        for done, key in enumerate(todo, 1):
+            n, status = 0, "ok"
+            try:
+                n = ingest_file(conn, embedder, root, files[key], found[key])
+                chunks += n
+            except Exception as e:  # one bad file must not abort the run
+                failed += 1
+                status = "failed"
+                print(f"failed {key}: {e}", file=sys.stderr)
+            elapsed = time.monotonic() - start
+            print(
+                f"[{done}/{len(todo)} {done * 100 // len(todo)}%] {status}  {key}  chunks={n}"
+                f"  total_chunks={chunks}  failed={failed}  elapsed={fmt_duration(elapsed)}"
+                f"  eta={fmt_duration(elapsed / done * (len(todo) - done))}",
+                file=sys.stderr,
+            )
+            if stop:
+                break
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGINT, previous)
+    summary = (
+        f"added {len(new)}, updated {len(changed)}, removed {len(removed)}, "
+        f"skipped {len(same)}, failed {failed}; {chunks} chunks written"
+    )
+    if stop:  # skip the removal; the next run does it
+        return f"interrupted after {done} of {len(todo)} files; {summary}"
     if removed:
         conn.execute(
             "DELETE FROM documents WHERE path = ANY(%s)", (removed,)
         )  # chunks cascade
-    return (
-        f"added {len(new)}, updated {len(changed)}, removed {len(removed)}, "
-        f"skipped {len(same)}, failed {failed}; {chunks} chunks written"
-    )
+    return summary
 
 
 def main() -> None:

@@ -30,6 +30,22 @@ def test_parse_text_and_html(tmp_path):
     assert parse(tmp_path / "b.html") == [(None, "Hello")]
 
 
+def test_parse_strips_nul_bytes(tmp_path, monkeypatch):
+    (tmp_path / "a.txt").write_text("he\x00llo\x00 world")
+    assert parse(tmp_path / "a.txt") == [(None, "hello world")]
+
+    class _Page:
+        def extract_text(self):
+            return "pa\x00ge one"
+
+    class _Reader:
+        def __init__(self, path):
+            self.pages = [_Page()]
+
+    monkeypatch.setattr("app.ingest.parsers.PdfReader", _Reader)
+    assert parse(tmp_path / "a.pdf") == [(1, "page one")]
+
+
 def test_parse_docx(tmp_path):
     d = Document()
     d.add_paragraph("First para")
