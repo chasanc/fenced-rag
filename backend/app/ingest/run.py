@@ -41,9 +41,9 @@ def collection_of(rel: Path) -> str:
     """First folder under SOURCES_DIR, slugged to fit collections.name; top-level files go to 'default'."""
     if len(rel.parts) < 2:
         return "default"
-    return (
-        re.sub(r"[^a-z0-9_-]+", "-", rel.parts[0].lower()).strip("-")[:63] or "default"
-    )
+    # The CHECK needs a leading [a-z0-9], so leading "_" and "-" go too ("_users-Hasan" -> "users-hasan").
+    slug = re.sub(r"[^a-z0-9_-]+", "-", rel.parts[0].lower()).strip("-").lstrip("_-")
+    return slug[:63] or "default"
 
 
 def display_name_of(rel: Path) -> str:
