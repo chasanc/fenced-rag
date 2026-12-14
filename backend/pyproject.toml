@@ -25,6 +25,7 @@ dev = [
     "pytest>=8",
     "httpx>=0.27",
     "reportlab>=5.1.3",
+    "python-dotenv>=1.0", # test_admin parses .env; uvicorn[standard] used to pull it in
 ]
 evals = [
     "openai>=3.68.0",
