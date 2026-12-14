@@ -67,11 +67,17 @@ FROM (SELECT id, doc_id, page, text, 1 - (embedding <=> %(q)s::vector) AS sim
 JOIN documents d ON d.id = c.doc_id
 ORDER BY c.sim DESC
 """
+# The keyword leg matches chunks containing ANY question term (filler words like "ne demek" must not veto a
+# match), ranked by ts_rank_cd. The OR query is built from the stemmed, stop-word-free lexemes of the question
+# (to_tsvector), each quoted as a tsquery literal ('' and \\ doubled), so user syntax ("quotes", -negation, &|!)
+# is never parsed as tsquery operators. No lexemes -> NULL query -> no rows, no error.
 _FTS = """
 SELECT c.id, c.doc_id, d.title, c.page, c.text, NULL::float8
-FROM (SELECT id, doc_id, page, text, ts_rank_cd(tsv, query) AS rank
-      FROM chunks, websearch_to_tsquery(%(fts)s::regconfig, %(text)s) query
-      WHERE collection = ANY(%(coll)s) AND tsv @@ query
+FROM (SELECT id, doc_id, page, text, ts_rank_cd(tsv, query.q) AS rank
+      FROM chunks,
+           (SELECT string_agg('''' || replace(replace(lexeme, '\\', '\\\\'), '''', '''''') || '''', ' | ')::tsquery AS q
+            FROM unnest(to_tsvector(%(fts)s::regconfig, %(text)s))) query
+      WHERE collection = ANY(%(coll)s) AND tsv @@ query.q
       ORDER BY rank DESC LIMIT %(n)s) c
 JOIN documents d ON d.id = c.doc_id
 ORDER BY c.rank DESC

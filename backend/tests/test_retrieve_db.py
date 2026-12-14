@@ -37,6 +37,8 @@ def scratch_url(tmp_path: Path):
         try:
             (tmp_path / "a").mkdir()
             (tmp_path / "b").mkdir()
+            (tmp_path / "c").mkdir()
+            (tmp_path / "c" / "three.txt").write_text("quokka and wombat live here")
             (tmp_path / "a" / "one.txt").write_text("apples grow on trees in orchards")
             (tmp_path / "a" / "two.txt").write_text("the zyxwv protocol is rare")
             (tmp_path / "b" / "secret.txt").write_text("apples are secret in b zyxwv")
@@ -73,6 +75,33 @@ def test_keyword_leg_finds_rare_token(scratch_url):
     # the fake vector for "zyxwv" is unrelated to any chunk, so only the keyword leg can rank "two" first
     res = query(scratch_url, "zyxwv", ["a"])
     assert res.chunks[0].title == "two"
+
+
+def test_keyword_leg_matches_any_term(scratch_url):
+    # "means" / "mystery" are filler: an AND query would match nothing. Only the keyword leg can find "three".
+    res = query(scratch_url, "quokka wombat means mystery", ["c"])
+    assert res.chunks[0].title == "three"
+    assert (
+        res.chunks[0].similarity is not None
+    )  # single-chunk collection: the vector leg also returns it
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '"unterminated',
+        "-",
+        "&|!",
+        "'",
+        "\\",
+        "the a of",
+        "",
+        '-quokka "wombat',
+        "a <-> b ( )",
+    ],
+)
+def test_odd_keyword_input_does_not_raise(scratch_url, text):
+    query(scratch_url, text, ["a", "c"])
 
 
 def test_vector_leg_exact_text_has_similarity_one(scratch_url):
