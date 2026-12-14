@@ -30,7 +30,7 @@ def test_collection_from_first_folder():
     assert collection_of(Path("My Docs!/a.md")) == "my-docs"
     assert collection_of(Path("!!!/a.md")) == "default"
     assert (
-        collection_of(Path("_users-Hasan/a.md")) == "users-hasan"
+        collection_of(Path("_Archive/a.md")) == "archive"
     )  # leading "_" violates the CHECK
     assert collection_of(Path("___/a.md")) == "default"
 
