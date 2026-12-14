@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115",
-  "uvicorn[standard]>=0.30",
+  "uvicorn>=0.30", # no [standard]: uvloop/httptools/watchfiles/websockets are unused and cost ~20 MB in the Vercel bundle
   "psycopg[binary]>=3.2",
   "pgvector>=0.3",
   "pypdf>=7.3.1",
