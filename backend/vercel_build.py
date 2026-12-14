@@ -21,3 +21,6 @@ import os  # noqa: E402
 os.environ["FASTEMBED_CACHE_DIR"] = str(here / "fastembed_cache")
 load_embedder()  # downloads the model into fastembed_cache/
 print("model cached in", os.environ["FASTEMBED_CACHE_DIR"])
+
+# Hugging Face leaves download lock files behind; the bundler hits ENOENT on them and the runtime does not need them.
+shutil.rmtree(here / "fastembed_cache" / ".locks", ignore_errors=True)
