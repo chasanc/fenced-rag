@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException, Request
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
-from app.access import allowed_for
+from app.access import WILDCARD, allowed_for, public_setting
 from app.admin import no_store, router as admin_router, valid_session
 from app.cleanup import cleanup_loop, run_cleanup
 from app.db import fts_config, make_pool, verify_index, verify_schema
@@ -61,6 +61,10 @@ def check_env() -> None:
     fts_config()  # raises on a value outside the allow-list
     for name, default in RATE_LIMITS.items():  # fail fast, not a 500 on every request
         parse_limit(os.environ.get(name, default))
+    if public_setting() == [WILDCARD]:  # raises on a mixed list like "a,*"
+        log.warning(
+            "PUBLIC_COLLECTIONS=*: EVERY collection is readable without login. Local use only"
+        )
     origin = os.environ.get("PUBLIC_UI_ORIGIN", "")
     if origin.startswith("http://") and urlsplit(origin).hostname not in (
         "localhost",

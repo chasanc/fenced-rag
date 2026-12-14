@@ -76,6 +76,29 @@ def test_list_shows_only_public_docs_and_no_path(scratch):
     )
 
 
+def test_wildcard_makes_every_existing_collection_public(scratch, monkeypatch):
+    monkeypatch.setenv("PUBLIC_COLLECTIONS", "*")
+    pay = doc_id(Path("exec/pay.md"))
+
+    async def go(c):
+        return (await c.get("/api/documents")).json(), await c.get(
+            f"/api/documents/{pay}"
+        )
+
+    docs, fetched = call(scratch, go)
+    assert sorted(d["title"] for d in docs) == ["about", "cat", "pay"]
+    assert fetched.status_code == 200
+
+
+def test_default_still_fences_exec(scratch):
+    pay = doc_id(Path("exec/pay.md"))
+
+    async def go(c):
+        return await c.get(f"/api/documents/{pay}")
+
+    assert call(scratch, go).status_code == 404
+
+
 def test_fenced_doc_is_404_with_the_same_body_as_unknown(scratch):
     fenced, unknown = doc_id(Path("exec/pay.md")), "0123456789abcdef"
 

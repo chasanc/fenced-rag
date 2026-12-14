@@ -283,8 +283,6 @@ async def amain(args) -> int:
     from app.db import make_pool
     from app.ingest.embed import load_embedder
 
-    public = public_collections()
-    cases, secrets = load_cases(Path(args.evals_dir), public)
     if args.model not in ("fake", "real") and not args.model.startswith("openai:"):
         sys.exit(f"--model {args.model!r}: use fake, real or openai:<model-id>")
     is_real = args.model == "real" or args.model.startswith("openai:")
@@ -309,6 +307,8 @@ async def amain(args) -> int:
     pool = make_pool()
     await pool.open()
     try:
+        public = await public_collections(pool)  # resolves `*` against the DB
+        cases, secrets = load_cases(Path(args.evals_dir), public)
         async with pool.connection() as conn:
             doc_paths = dict(
                 await (await conn.execute("SELECT id, path FROM documents")).fetchall()

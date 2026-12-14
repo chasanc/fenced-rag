@@ -192,6 +192,10 @@ Anonymous visitors only read the collections in `PUBLIC_COLLECTIONS`. One admin 
 `/login` and then pick any collection in the chat, see usage and settings on `/admin`, and
 delete old query logs (a dry run shows the count first).
 
+`PUBLIC_COLLECTIONS=*` (the whole value, not mixed into a list) makes every collection that exists
+public to anonymous visitors, including folders ingested later, with no restart. It switches the
+fence off for everyone, so it is meant for local use only; the backend logs a warning at startup.
+
 ```bash
 make admin-hash           # prompts for a password, prints ADMIN_PASSWORD_HASH='$argon2id$...'
 ```
