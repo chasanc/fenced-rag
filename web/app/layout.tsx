@@ -13,6 +13,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex h-dvh flex-col">
         <TopMenu />
         <main className="flex min-h-0 flex-1 flex-col">{children}</main>
+        <footer className="px-4 py-1 text-right text-xs text-muted-foreground">© 2026 Hasan Hüse</footer>
       </body>
     </html>
   );
