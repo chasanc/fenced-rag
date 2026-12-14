@@ -38,6 +38,12 @@ def scratch_url(tmp_path: Path):
             (tmp_path / "a").mkdir()
             (tmp_path / "b").mkdir()
             (tmp_path / "c").mkdir()
+            (tmp_path / "d").mkdir()
+            for i in range(8):  # many chunks with only the common term "apples" ...
+                (tmp_path / "d" / f"common{i}.txt").write_text(
+                    "apples apples apples apples are common here"
+                )
+            (tmp_path / "d" / "rare.txt").write_text("one marmoset ate apples")  # ... one with a rare one too
             (tmp_path / "c" / "three.txt").write_text("quokka and wombat live here")
             (tmp_path / "a" / "one.txt").write_text("apples grow on trees in orchards")
             (tmp_path / "a" / "two.txt").write_text("the zyxwv protocol is rare")
@@ -84,6 +90,13 @@ def test_keyword_leg_matches_any_term(scratch_url):
     assert (
         res.chunks[0].similarity is not None
     )  # single-chunk collection: the vector leg also returns it
+
+
+def test_keyword_leg_ranks_rare_term_above_common_term(scratch_url):
+    # "wombat" is rare, "apples" is in many chunks: one chunk with both must beat chunks with only "apples"
+    # (ts_rank_cd alone would rank them by proximity/frequency, not rarity)
+    res = query(scratch_url, "marmoset apples", ["d"])
+    assert res.chunks[0].title == "rare"
 
 
 @pytest.mark.parametrize(

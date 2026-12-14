@@ -68,19 +68,35 @@ JOIN documents d ON d.id = c.doc_id
 ORDER BY c.sim DESC
 """
 # The keyword leg matches chunks containing ANY question term (filler words like "ne demek" must not veto a
-# match), ranked by ts_rank_cd. The OR query is built from the stemmed, stop-word-free lexemes of the question
-# (to_tsvector), each quoted as a tsquery literal ('' and \\ doubled), so user syntax ("quotes", -negation, &|!)
-# is never parsed as tsquery operators. No lexemes -> NULL query -> no rows, no error.
+# match). Terms are the stemmed, stop-word-free lexemes of the question (to_tsvector), each quoted as a tsquery
+# literal ('' and \\ doubled), so user syntax ("quotes", -negation, &|!) is never parsed as tsquery operators.
+# No lexemes -> no rows, no error. ts_rank_cd has no IDF, so chunks are ranked by the summed IDF weight
+# ln((N+1)/(df+1)) of the terms they contain (ts_rank_cd only breaks ties): a rare term beats any number of
+# common ones. N and df are counted over the allowed collections only, each df via the GIN index on tsv.
+# shortcut: N is an exact count(*) of the allowed chunks and df one index scan per term (questions have few
+# terms); on a very large corpus replace N by an estimate or cache it. A term in nearly every chunk gets weight ~0
+# but is not dropped; presence is binary (no term-frequency weighting).
 _FTS = """
+WITH terms AS (
+    SELECT DISTINCT ('''' || replace(replace(lexeme, '\\', '\\\\'), '''', '''''') || '''')::tsquery AS tq
+    FROM unnest(to_tsvector(%(fts)s::regconfig, %(text)s))
+), total AS (
+    SELECT count(*) AS n FROM chunks WHERE collection = ANY(%(coll)s)
+), weighted AS (
+    SELECT t.tq,
+           ln((total.n + 1.0) / ((SELECT count(*) FROM chunks
+                                  WHERE collection = ANY(%(coll)s) AND tsv @@ t.tq) + 1.0)) AS w
+    FROM terms t, total
+)
 SELECT c.id, c.doc_id, d.title, c.page, c.text, NULL::float8
-FROM (SELECT id, doc_id, page, text, ts_rank_cd(tsv, query.q) AS rank
-      FROM chunks,
-           (SELECT string_agg('''' || replace(replace(lexeme, '\\', '\\\\'), '''', '''''') || '''', ' | ')::tsquery AS q
-            FROM unnest(to_tsvector(%(fts)s::regconfig, %(text)s))) query
-      WHERE collection = ANY(%(coll)s) AND tsv @@ query.q
-      ORDER BY rank DESC LIMIT %(n)s) c
+FROM (SELECT ch.id, ch.doc_id, ch.page, ch.text,
+             sum(weighted.w) AS score, sum(ts_rank_cd(ch.tsv, weighted.tq)) AS rank
+      FROM chunks ch JOIN weighted ON ch.tsv @@ weighted.tq
+      WHERE ch.collection = ANY(%(coll)s)
+      GROUP BY ch.id, ch.doc_id, ch.page, ch.text
+      ORDER BY score DESC, rank DESC LIMIT %(n)s) c
 JOIN documents d ON d.id = c.doc_id
-ORDER BY c.rank DESC
+ORDER BY c.score DESC, c.rank DESC
 """
 
 
