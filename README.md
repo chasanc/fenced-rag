@@ -71,10 +71,39 @@ Put your own PDF, HTML, DOCX, Markdown or text files in `sources/`. The first fo
 | | Choice | Why |
 |---|---|---|
 | LLM | `claude-haiku-5-5`, effort `low`, `max_tokens` 1024, system prompt cached. $0.10 in / $0.50 out per million tokens | Answers are short quotes of retrieved text, so a small, cheap model is enough. The restriction does not depend on the model: the code checks the citations. |
-| Embedder | `BAAI/bge-small-en-v1.5` via fastembed (ONNX), 384 dimensions, runs locally | No second API key, no per-query cost, small (about 130 MB). English only. |
+| Embedder | `BAAI/bge-small-en-v1.5` via fastembed (ONNX), 384 dimensions, runs locally | No second API key, no per-query cost, small (about 130 MB). English only (see below for other languages). |
 
 Change them with `LLM_MODEL` and `EMBED_MODEL`; see [docs/extending.md](docs/extending.md)
 (a new `LLM_MODEL` also needs its prices set in `generate.py`, or costs are reported wrongly).
+
+### Turkish / non-English corpora
+
+The defaults are English. For a Turkish (or mixed Turkish/English) corpus, set in `.env`:
+
+```
+EMBED_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+FTS_CONFIG=turkish
+CHUNK_SIZE=350
+CHUNK_OVERLAP=60
+RETRIEVE_MIN_SCORE=<re-tuned value>
+```
+
+`CHUNK_SIZE` / `CHUNK_OVERLAP` are in characters (defaults 1000 / 150; size at least 100, overlap
+below size). The MiniLM model reads only 128 tokens and Turkish runs about 3 characters per token,
+so 350 characters keeps a chunk inside that limit. These values are an estimate, untested on real
+data. They are stored in the index like the embedder, so changing them also needs a recreated database.
+
+`FTS_CONFIG` accepts `english` (default), `turkish` or `simple`. That MiniLM model is 384-dimensional
+(about 220 MB, ~50 languages) but truncates input at 128 tokens, so long chunks are only partly
+embedded. `intfloat/multilingual-e5-large` is stronger and has a 512-token limit, but is 1024-dimensional and
+about 2.2 GB. The `query: ` / `passage: ` prefixes e5 models need are added by `ingest/embed.py`.
+
+The stored index records the embedder and FTS config, and both ingest and API startup refuse a
+mismatch. Switching an existing index therefore means recreating the `rag` database (see
+`bootstrap.sql`) and running `make ingest`; `--prune` alone does not rebuild an index made with
+another model. Cosine scores differ per model, so `RETRIEVE_MIN_SCORE` (0.60, tuned for
+bge-small-en) must be re-tuned: see "Re-tune" in [docs/extending.md](docs/extending.md). The sample
+corpus and evals are English, so they do not measure Turkish quality; use your own questions.
 
 ## Evals
 

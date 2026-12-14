@@ -28,13 +28,19 @@ txt for the in-page view, so add the extension there too.
 1. Set `EMBED_MODEL` to another fastembed model (the dimension is read from it), or change
    `load_embedder()` in `ingest/embed.py` to return any object with `name`, `dim`,
    `embed(texts)` and `embed_query(text)`. Models that need a prefix for queries belong in
-   `embed_query`.
+   `embed_query`. fastembed adds no prefixes itself; `PREFIXES` in `ingest/embed.py` does it for e5
+   models. For another language also set `FTS_CONFIG` (`english`, `turkish` or `simple`; the
+   allow-list is `FTS_CONFIGS` in `db.py`) and see "Turkish / non-English corpora" in the README. Models with a short input limit need smaller
+   chunks: `CHUNK_SIZE` / `CHUNK_OVERLAP` (characters, default 1000 / 150; 350 / 60 suggested for the
+   128-token MiniLM on Turkish, untested on real data). Ingest stores them in `meta`, so a change
+   requires recreating the database like an embedder change.
 2. The `chunks.embedding` column has a fixed size and `meta` stores `model:dim`, so `make ingest`
    refuses a different embedder. Drop and recreate the `rag` database (see `bootstrap.sql`), then
    run `make ingest`.
 3. Re-tune the cutoff, because similarity scores differ per model (next section).
 
-The API does not compare the stored embedder with `EMBED_MODEL`; run the ingest with the same value.
+The API compares the stored embedder and `FTS_CONFIG` with its own at startup and refuses to start on
+a mismatch; run the ingest with the same values.
 
 ## Swap the LLM
 

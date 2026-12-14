@@ -217,6 +217,9 @@ async def stats(request: Request) -> dict:
 CONFIG_DEFAULTS = {
     "LLM_MODEL": "claude-haiku-5-5",
     "EMBED_MODEL": "BAAI/bge-small-en-v1.5",
+    "FTS_CONFIG": "english",
+    "CHUNK_SIZE": "1000",
+    "CHUNK_OVERLAP": "150",
     "RETRIEVE_MIN_SCORE": str(DEFAULT_MIN_SCORE),
     "PUBLIC_COLLECTIONS": DEFAULT_PUBLIC_COLLECTIONS,
     "RATE_LIMIT_CHAT": DEFAULT_CHAT_LIMIT,

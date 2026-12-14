@@ -1,5 +1,13 @@
 import os
 
+# fastembed does not add these itself (its query_embed/passage_embed are plain embed for e5 models),
+# yet e5 vectors are only comparable when queries and passages carry them.
+PREFIXES = {"e5": ("query: ", "passage: ")}
+
+
+def prefixes_for(model: str) -> tuple[str, str]:
+    return next((p for key, p in PREFIXES.items() if key in model.lower()), ("", ""))
+
 
 class Embedder:
     """fastembed (ONNX, local). Anything with name, dim and embed(texts) can stand in (tests)."""
@@ -10,13 +18,15 @@ class Embedder:
         self.name = model
         self.dim = TextEmbedding.get_embedding_size(model)
         self._model = TextEmbedding(model, cache_dir=cache_dir)
+        self._query_prefix, self._passage_prefix = prefixes_for(model)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         # passage_embed = the document side of asymmetric models; queries use embed_query.
+        texts = [self._passage_prefix + t for t in texts]
         return [v.tolist() for v in self._model.passage_embed(texts, batch_size=32)]
 
     def embed_query(self, text: str) -> list[float]:
-        return next(iter(self._model.query_embed(text))).tolist()
+        return next(iter(self._model.query_embed(self._query_prefix + text))).tolist()
 
 
 def load_embedder() -> Embedder:

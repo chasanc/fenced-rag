@@ -13,6 +13,20 @@ from app.ingest.parsers import MIME, parse
 from app.rules import looks_like_injection
 
 
+def chunk_params() -> tuple[int, int]:
+    """CHUNK_SIZE / CHUNK_OVERLAP in characters, validated."""
+    try:
+        size = int(os.environ.get("CHUNK_SIZE") or 1000)
+        overlap = int(os.environ.get("CHUNK_OVERLAP") or 150)
+    except ValueError:
+        raise RuntimeError("CHUNK_SIZE and CHUNK_OVERLAP must be integers") from None
+    if size < 100 or not 0 <= overlap < size:
+        raise RuntimeError(
+            f"CHUNK_SIZE={size} CHUNK_OVERLAP={overlap}: need size >= 100 and 0 <= overlap < size"
+        )
+    return size, overlap
+
+
 def _h16(*parts: str) -> str:
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
 
@@ -69,7 +83,10 @@ def _vec(v: list[float]) -> str:
 def ingest_file(conn, embedder, root: Path, rel: Path, sha: str) -> int:
     path = root / rel
     did, coll = doc_id(rel), collection_of(rel)
-    pieces = [(page, t) for page, text in parse(path) for t in chunk(text)]
+    size, overlap = chunk_params()
+    pieces = [
+        (page, t) for page, text in parse(path) for t in chunk(text, size, overlap)
+    ]
     for ord_, (_, text) in enumerate(pieces):
         if looks_like_injection(text):  # rule 4: log only, the chunk is still indexed
             print(f"flagged {rel} chunk {ord_}: instruction-like text", file=sys.stderr)
@@ -149,9 +166,10 @@ def run(conn, embedder, root: Path, prune: bool = False) -> str:
 
 def main() -> None:
     root = Path(os.environ.get("SOURCES_DIR", "../sources")).resolve()
+    size, overlap = chunk_params()  # fail before the model loads
     embedder = load_embedder()
     with connect() as conn:
-        init_schema(conn, embedder.name, embedder.dim)
+        init_schema(conn, embedder.name, embedder.dim, chunking=f"{size}:{overlap}")
         print(run(conn, embedder, root, prune="--prune" in sys.argv[1:]))
 
 

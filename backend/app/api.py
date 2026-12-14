@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.access import allowed_for
 from app.admin import no_store, router as admin_router, valid_session
 from app.cleanup import cleanup_loop, run_cleanup
-from app.db import make_pool, verify_schema
+from app.db import fts_config, make_pool, verify_index, verify_schema
 from app.documents import router as documents_router
 from app.generate import LLM, ModelRefused, Usage, make_llm
 from app.ingest.embed import load_embedder
@@ -58,6 +58,7 @@ def check_env() -> None:
         raise RuntimeError(
             f"missing required settings: {', '.join(missing)}; copy .env.example to .env or run `make env`"
         )
+    fts_config()  # raises on a value outside the allow-list
     for name, default in RATE_LIMITS.items():  # fail fast, not a 500 on every request
         parse_limit(os.environ.get(name, default))
     origin = os.environ.get("PUBLIC_UI_ORIGIN", "")
@@ -79,6 +80,7 @@ async def lifespan(app: FastAPI):
     await app.state.pool.open()
     await verify_schema(app.state.pool)
     app.state.embedder = load_embedder()
+    await verify_index(app.state.pool, app.state.embedder.name, app.state.embedder.dim)
     app.state.llm = make_llm()
     # On Vercel there is no long-lived process: the daily Cron route calls run_cleanup instead.
     task = (
