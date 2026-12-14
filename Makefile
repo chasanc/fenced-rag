@@ -9,14 +9,15 @@ up:
 # Whole local stack in order: throwaway pgvector container bootstrapped with the same file you run by hand on a
 # real server (copied in, not bind-mounted: Docker Desktop may not share this folder), then ingest of sources/
 # inside the backend image (owner role; creates the schema, re-indexes only changed files), then backend + web.
-# Safe to re-run. COMPOSE can be overridden, e.g. to use another project name.
+# Safe to re-run. COMPOSE can be overridden, e.g. to use another project name. INGEST=0 skips the ingest step (index must exist).
 COMPOSE ?= docker compose
+INGEST ?= 1
 up-local:
 	$(COMPOSE) --profile localdb up -d --wait db
 	$(COMPOSE) cp backend/app/store/bootstrap.sql db:/tmp/bootstrap.sql
 	$(COMPOSE) exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d postgres -v owner_pw="$$POSTGRES_PASSWORD" -v app_pw="$$APP_DB_PASSWORD" -f /tmp/bootstrap.sql'
 	$(COMPOSE) --profile localdb build backend
-	$(COMPOSE) --profile localdb run --rm backend uv run --no-sync python -m app.ingest.run
+	$(if $(filter 0,$(INGEST)),,$(COMPOSE) --profile localdb run --rm backend uv run --no-sync python -m app.ingest.run)
 	$(COMPOSE) --profile localdb up --build -d
 
 down:

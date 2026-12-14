@@ -38,6 +38,7 @@ make env                  # .env with generated secrets; then add ANTHROPIC_API_
                           # and ADMIN_PASSWORD_HASH (`make admin-hash`)
 make up-local             # throwaway db + ingest of sources/ + backend + web (UI on localhost:3000)
                           # re-run it after adding or changing files in sources/: only changed files are re-indexed
+                          # `make up-local INGEST=0` starts the stack without indexing (the index must already exist)
 # Host-side tools (make test / eval / ingest) read DATABASE_URL from .env: port 5433 (DB_PORT) for up-local.
 # Your own Postgres server instead: run backend/app/store/bootstrap.sql on it, then
 #   make ingest             # creates the tables as the owner role and indexes sources/
