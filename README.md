@@ -40,7 +40,8 @@ make up-local             # throwaway db + ingest of sources/ + backend + web (U
                           # re-run it after adding or changing files in sources/: only changed files are re-indexed
 # Host-side tools (make test / eval / ingest) read DATABASE_URL from .env: port 5433 (DB_PORT) for up-local.
 # Your own Postgres server instead: run backend/app/store/bootstrap.sql on it, then
-#   make ingest             # creates the tables as the owner role and indexes sources/
+#   make ingest             # creates the tables as the owner role and indexes sources/ (progress goes to stderr)
+#                             # Ctrl+C finishes the current file then stops (twice aborts); rerun to continue, indexed files are skipped
 #   make up                 # DATABASE_URL / APP_DATABASE_URL in .env must point at that server
 curl localhost:8000/api/health
 curl localhost:8000/api/documents   # only the collections you may see; RATE_LIMIT_DOCS caps it
