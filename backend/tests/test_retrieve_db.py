@@ -10,9 +10,9 @@ import pytest
 from psycopg.conninfo import make_conninfo
 from psycopg_pool import AsyncConnectionPool
 
-from app.db import init_schema
+from app.db import FTS_CONFIG, init_schema
 from app.ingest.run import run
-from app.retrieve import search
+from app.retrieve import _FTS, search
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
@@ -95,8 +95,14 @@ def test_keyword_leg_matches_any_term(scratch_url):
 def test_keyword_leg_ranks_rare_term_above_common_term(scratch_url):
     # "wombat" is rare, "apples" is in many chunks: one chunk with both must beat chunks with only "apples"
     # (ts_rank_cd alone would rank them by proximity/frequency, not rarity)
-    res = query(scratch_url, "marmoset apples", ["d"])
-    assert res.chunks[0].title == "rare"
+    # Runs _FTS alone: the fused result also depends on the (hash-based, meaningless) fake vectors.
+    with psycopg.connect(scratch_url) as conn:
+        rows = conn.execute(
+            _FTS,
+            {"fts": FTS_CONFIG,"text": "marmoset apples", "coll": ["d"], "n": 20},
+        ).fetchall()
+    assert rows[0][2] == "rare"
+    assert len(rows) == 9  # every chunk containing either term still matches
 
 
 @pytest.mark.parametrize(
