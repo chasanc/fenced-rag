@@ -12,7 +12,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.db import FTS_CONFIG, init_schema
 from app.ingest.run import run
-from app.retrieve import _FTS, search
+from app.retrieve import _FTS, _fts_sql, search
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
@@ -103,6 +103,20 @@ def test_keyword_leg_ranks_rare_term_above_common_term(scratch_url):
         ).fetchall()
     assert rows[0][2] == "rare"
     assert len(rows) == 9  # every chunk containing either term still matches
+
+
+def test_keyword_leg_skips_common_terms_unless_all_common(scratch_url):
+    sql = _fts_sql(
+        3
+    )  # "apples" (9 chunks in d) reaches the cap, "marmoset" (1) does not
+    with psycopg.connect(scratch_url) as conn:
+        run_fts = lambda text: conn.execute(
+            sql, {"fts": FTS_CONFIG, "text": text, "coll": ["d"], "n": 20}
+        ).fetchall()
+        assert [r[2] for r in run_fts("marmoset apples")] == ["rare"]
+        assert (
+            len(run_fts("apples")) == 9
+        )  # all terms common -> fall back to using them
 
 
 @pytest.mark.parametrize(

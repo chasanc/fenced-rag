@@ -66,7 +66,7 @@ flowchart TD
    **Screen**: a question that tries to override the rules is refused as `injection` here, before
    embedding, search or any LLM call.
 3. **Embed** the question locally (in a worker thread, it is CPU work).
-4. **Hybrid search**: the top vector hits and the top keyword hits (chunks matching any question term, ranked by the summed inverse document frequency of the terms each chunk contains, `ts_rank_cd` breaking ties, so filler words can neither veto a match nor outrank rare terms), each filtered by the allowed
+4. **Hybrid search**: the top vector hits and the top keyword hits (chunks matching any question term, ranked by the summed inverse document frequency of the terms each chunk contains, `ts_rank_cd` breaking ties, so filler words can neither veto a match nor outrank rare terms; N is a planner estimate and each document frequency is counted only up to a cap of 2000, and terms reaching the cap do not generate candidates unless every term does, keeping the query bounded on huge corpora), each filtered by the allowed
    collections in SQL, merged with Reciprocal Rank Fusion; the best 5 chunks are kept. If the best
    vector similarity is below `RETRIEVE_MIN_SCORE` the request is refused here.
 5. **Generate**: chunks go into the prompt inside `<context>` as untrusted data; the strict system
