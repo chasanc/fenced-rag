@@ -4,5 +4,4 @@ backend/tests
 backend/.venv
 web/node_modules
 web/.next
-backend/fastembed_cache
 docs
