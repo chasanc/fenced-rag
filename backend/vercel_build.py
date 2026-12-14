@@ -22,5 +22,14 @@ os.environ["FASTEMBED_CACHE_DIR"] = str(here / "fastembed_cache")
 load_embedder()  # downloads the model into fastembed_cache/
 print("model cached in", os.environ["FASTEMBED_CACHE_DIR"])
 
-# Hugging Face leaves download lock files behind; the bundler hits ENOENT on them and the runtime does not need them.
-shutil.rmtree(here / "fastembed_cache" / ".locks", ignore_errors=True)
+# The Hugging Face cache is symlinks plus lock files; the Vercel bundler hits ENOENT on dangling ones.
+# Turn every symlink into a real file and drop the leftovers (locks, blobs/): the runtime only reads the files.
+cache = here / "fastembed_cache"
+shutil.rmtree(cache / ".locks", ignore_errors=True)
+for p in [p for p in cache.rglob("*") if p.is_symlink()]:
+    target = p.resolve()
+    p.unlink()
+    if target.is_file():
+        shutil.copy2(target, p)
+for d in [*cache.glob("models--*/blobs"), cache / "blobs"]:
+    shutil.rmtree(d, ignore_errors=True)
