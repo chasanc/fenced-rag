@@ -71,39 +71,44 @@ Put your own PDF, HTML, DOCX, Markdown or text files in `sources/`. The first fo
 | | Choice | Why |
 |---|---|---|
 | LLM | `claude-haiku-5-5`, effort `low`, `max_tokens` 1024, system prompt cached. $0.10 in / $0.50 out per million tokens | Answers are short quotes of retrieved text, so a small, cheap model is enough. The restriction does not depend on the model: the code checks the citations. |
-| Embedder | `BAAI/bge-small-en-v1.5` via fastembed (ONNX), 384 dimensions, runs locally | No second API key, no per-query cost, small (about 130 MB). English only (see below for other languages). |
+| Embedder | `BAAI/bge-small-en-v1.5` via fastembed (ONNX), 384 dimensions, runs locally | No second API key, no per-query cost, small (about 130 MB), fits Vercel's 500 MB limit. English only; for Turkish or other languages run locally with a bigger model (see below). |
 
 Change them with `LLM_MODEL` and `EMBED_MODEL`; see [docs/extending.md](docs/extending.md)
 (a new `LLM_MODEL` also needs its prices set in `generate.py`, or costs are reported wrongly).
 
 ### Turkish / non-English corpora
 
-The defaults are English. For a Turkish (or mixed Turkish/English) corpus, set in `.env`:
+The Vercel deployment keeps the default `BAAI/bge-small-en-v1.5` (English, `FTS_CONFIG=english`, default
+chunks) so the bundle stays under Vercel's 500 MB limit. Turkish or other non-English use is **local
+only**, with a bigger multilingual model set in your own `.env`; none of the multilingual models fit
+Vercel. Only the default row has been run by us; everything else below is untested.
+
+| Model (`EMBED_MODEL`) | Dims | Input limit | Size | Use |
+|---|---|---|---|---|
+| `BAAI/bge-small-en-v1.5` | 384 | 512 tokens | ~0.13 GB | Default. English only. Vercel-safe. |
+| `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | 384 | 128 tokens | ~0.22 GB | ~50 languages. Set `CHUNK_SIZE=350`, `CHUNK_OVERLAP=60`. Untested. |
+| `intfloat/multilingual-e5-large` | 1024 | 512 tokens | ~2.24 GB | Recommended for Turkish. Default 1000 / 150 chunks should fit (Turkish is about 3 characters per token). `query: ` / `passage: ` prefixes are added automatically by `ingest/embed.py`. Untested. |
+| `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 768 | 512 tokens | ~1.0 GB | Middle option. Untested. |
+
+Local `.env` for a Turkish (or mixed Turkish/English) corpus, here with e5-large:
 
 ```
-EMBED_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+EMBED_MODEL=intfloat/multilingual-e5-large
 FTS_CONFIG=turkish
-CHUNK_SIZE=350
-CHUNK_OVERLAP=60
 RETRIEVE_MIN_SCORE=<re-tuned value>
 ```
 
-`CHUNK_SIZE` / `CHUNK_OVERLAP` are in characters (defaults 1000 / 150; size at least 100, overlap
-below size). The MiniLM model reads only 128 tokens and Turkish runs about 3 characters per token,
-so 350 characters keeps a chunk inside that limit. These values are an estimate, untested on real
-data. They are stored in the index like the embedder, so changing them also needs a recreated database.
+With the MiniLM model add `CHUNK_SIZE=350` and `CHUNK_OVERLAP=60` (characters; defaults 1000 / 150, size
+at least 100, overlap below size), because it reads only 128 tokens. Those numbers are an estimate.
+`FTS_CONFIG` accepts `english` (default), `turkish` or `simple`.
 
-`FTS_CONFIG` accepts `english` (default), `turkish` or `simple`. That MiniLM model is 384-dimensional
-(about 220 MB, ~50 languages) but truncates input at 128 tokens, so long chunks are only partly
-embedded. `intfloat/multilingual-e5-large` is stronger and has a 512-token limit, but is 1024-dimensional and
-about 2.2 GB. The `query: ` / `passage: ` prefixes e5 models need are added by `ingest/embed.py`.
-
-The stored index records the embedder and FTS config, and both ingest and API startup refuse a
-mismatch. Switching an existing index therefore means recreating the `rag` database (see
-`bootstrap.sql`) and running `make ingest`; `--prune` alone does not rebuild an index made with
-another model. Cosine scores differ per model, so `RETRIEVE_MIN_SCORE` (0.60, tuned for
-bge-small-en) must be re-tuned: see "Re-tune" in [docs/extending.md](docs/extending.md). The sample
-corpus and evals are English, so they do not measure Turkish quality; use your own questions.
+One index uses one model. The index records the embedder, FTS config and chunk settings, and both
+ingest and API startup refuse a mismatch. A local database and a Neon database can use different
+models, but each needs its own ingest, and changing the model, `FTS_CONFIG` or chunk size means
+recreating that database (see `bootstrap.sql`) and running `make ingest`; `--prune` alone does not
+rebuild an index made with another model. Cosine scores differ per model, so `RETRIEVE_MIN_SCORE`
+(0.60, tuned for bge-small-en) must be re-tuned: see "Re-tune" in [docs/extending.md](docs/extending.md).
+The sample corpus and evals are English, so they do not measure Turkish quality; use your own questions.
 
 ## Evals
 
