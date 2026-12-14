@@ -67,15 +67,49 @@ FROM (SELECT id, doc_id, page, text, 1 - (embedding <=> %(q)s::vector) AS sim
 JOIN documents d ON d.id = c.doc_id
 ORDER BY c.sim DESC
 """
-_FTS = """
+# The keyword leg matches chunks containing ANY question term (filler words like "ne demek" must not veto a
+# match). Terms are the stemmed, stop-word-free lexemes of the question (to_tsvector), each quoted as a tsquery
+# literal ('' and \\ doubled), so user syntax ("quotes", -negation, &|!) is never parsed as tsquery operators.
+# No lexemes -> no rows, no error. ts_rank_cd has no IDF, so chunks are ranked by the summed IDF weight
+# ln((N+1)/(df+1)) of the terms they contain (ts_rank_cd only breaks ties): a rare term beats any number of
+# common ones. Cost is bounded on a huge corpus: N is the planner estimate (pg_class.reltuples over ALL
+# collections, no scan) and each df is counted only up to _DF_CAP rows. A term reaching the cap is "common" and
+# does not generate candidates (aggregating every chunk of a filler word is what times out), unless every term is
+# common, in which case all are used so something is returned.
+# shortcut: N ignores the collection filter (weights are only relative, so fine) and capped df gives all common
+# terms the same ~0 weight; presence is binary (no term-frequency weighting).
+_DF_CAP = 2000
+
+
+def _fts_sql(cap: int) -> str:
+    # cap is an int constant interpolated into the SQL, never user input
+    return f"""
+WITH terms AS (
+    SELECT DISTINCT ('''' || replace(replace(lexeme, '\\', '\\\\'), '''', '''''') || '''')::tsquery AS tq
+    FROM unnest(to_tsvector(%(fts)s::regconfig, %(text)s))
+), total AS (
+    SELECT greatest((SELECT reltuples FROM pg_class WHERE oid = 'chunks'::regclass), 1000)::float8 AS n
+), weighted AS (
+    SELECT t.tq, ln((total.n + 1.0) / (d.df + 1.0)) AS w, d.df >= {int(cap)} AS common
+    FROM terms t, total,
+         LATERAL (SELECT count(*) AS df
+                  FROM (SELECT 1 FROM chunks
+                        WHERE collection = ANY(%(coll)s) AND tsv @@ t.tq LIMIT {int(cap)}) s) d
+)
 SELECT c.id, c.doc_id, d.title, c.page, c.text, NULL::float8
-FROM (SELECT id, doc_id, page, text, ts_rank_cd(tsv, query) AS rank
-      FROM chunks, websearch_to_tsquery(%(fts)s::regconfig, %(text)s) query
-      WHERE collection = ANY(%(coll)s) AND tsv @@ query
-      ORDER BY rank DESC LIMIT %(n)s) c
+FROM (SELECT ch.id, ch.doc_id, ch.page, ch.text,
+             sum(weighted.w) AS score, sum(ts_rank_cd(ch.tsv, weighted.tq)) AS rank
+      FROM chunks ch JOIN weighted ON ch.tsv @@ weighted.tq
+      WHERE ch.collection = ANY(%(coll)s)
+        AND (NOT weighted.common OR NOT EXISTS (SELECT 1 FROM weighted w2 WHERE NOT w2.common))
+      GROUP BY ch.id, ch.doc_id, ch.page, ch.text
+      ORDER BY score DESC, rank DESC LIMIT %(n)s) c
 JOIN documents d ON d.id = c.doc_id
-ORDER BY c.rank DESC
+ORDER BY c.score DESC, c.rank DESC
 """
+
+
+_FTS = _fts_sql(_DF_CAP)
 
 
 async def search(

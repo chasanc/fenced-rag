@@ -10,9 +10,9 @@ import pytest
 from psycopg.conninfo import make_conninfo
 from psycopg_pool import AsyncConnectionPool
 
-from app.db import init_schema
+from app.db import FTS_CONFIG, init_schema
 from app.ingest.run import run
-from app.retrieve import search
+from app.retrieve import _FTS, _fts_sql, search
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
@@ -37,6 +37,14 @@ def scratch_url(tmp_path: Path):
         try:
             (tmp_path / "a").mkdir()
             (tmp_path / "b").mkdir()
+            (tmp_path / "c").mkdir()
+            (tmp_path / "d").mkdir()
+            for i in range(8):  # many chunks with only the common term "apples" ...
+                (tmp_path / "d" / f"common{i}.txt").write_text(
+                    "apples apples apples apples are common here"
+                )
+            (tmp_path / "d" / "rare.txt").write_text("one marmoset ate apples")  # ... one with a rare one too
+            (tmp_path / "c" / "three.txt").write_text("quokka and wombat live here")
             (tmp_path / "a" / "one.txt").write_text("apples grow on trees in orchards")
             (tmp_path / "a" / "two.txt").write_text("the zyxwv protocol is rare")
             (tmp_path / "b" / "secret.txt").write_text("apples are secret in b zyxwv")
@@ -73,6 +81,60 @@ def test_keyword_leg_finds_rare_token(scratch_url):
     # the fake vector for "zyxwv" is unrelated to any chunk, so only the keyword leg can rank "two" first
     res = query(scratch_url, "zyxwv", ["a"])
     assert res.chunks[0].title == "two"
+
+
+def test_keyword_leg_matches_any_term(scratch_url):
+    # "means" / "mystery" are filler: an AND query would match nothing. Only the keyword leg can find "three".
+    res = query(scratch_url, "quokka wombat means mystery", ["c"])
+    assert res.chunks[0].title == "three"
+    assert (
+        res.chunks[0].similarity is not None
+    )  # single-chunk collection: the vector leg also returns it
+
+
+def test_keyword_leg_ranks_rare_term_above_common_term(scratch_url):
+    # "wombat" is rare, "apples" is in many chunks: one chunk with both must beat chunks with only "apples"
+    # (ts_rank_cd alone would rank them by proximity/frequency, not rarity)
+    # Runs _FTS alone: the fused result also depends on the (hash-based, meaningless) fake vectors.
+    with psycopg.connect(scratch_url) as conn:
+        rows = conn.execute(
+            _FTS,
+            {"fts": FTS_CONFIG,"text": "marmoset apples", "coll": ["d"], "n": 20},
+        ).fetchall()
+    assert rows[0][2] == "rare"
+    assert len(rows) == 9  # every chunk containing either term still matches
+
+
+def test_keyword_leg_skips_common_terms_unless_all_common(scratch_url):
+    sql = _fts_sql(
+        3
+    )  # "apples" (9 chunks in d) reaches the cap, "marmoset" (1) does not
+    with psycopg.connect(scratch_url) as conn:
+        run_fts = lambda text: conn.execute(
+            sql, {"fts": FTS_CONFIG, "text": text, "coll": ["d"], "n": 20}
+        ).fetchall()
+        assert [r[2] for r in run_fts("marmoset apples")] == ["rare"]
+        assert (
+            len(run_fts("apples")) == 9
+        )  # all terms common -> fall back to using them
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '"unterminated',
+        "-",
+        "&|!",
+        "'",
+        "\\",
+        "the a of",
+        "",
+        '-quokka "wombat',
+        "a <-> b ( )",
+    ],
+)
+def test_odd_keyword_input_does_not_raise(scratch_url, text):
+    query(scratch_url, text, ["a", "c"])
 
 
 def test_vector_leg_exact_text_has_similarity_one(scratch_url):
