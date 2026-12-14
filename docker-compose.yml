@@ -31,7 +31,7 @@ services:
       FASTEMBED_CACHE_DIR: /home/app/.cache/fastembed # shared by the API and the ingest run: one model download
       # uvicorn reads this: the client IP comes from X-Forwarded-For only for these proxy addresses.
       FORWARDED_ALLOW_IPS: ${TRUSTED_PROXIES:-127.0.0.1}
-    volumes: ["./sources:/sources:ro", "fastembed_cache:/home/app/.cache/fastembed"]
+    volumes: ["${SOURCES_DIR:-./sources}:/sources:ro", "fastembed_cache:/home/app/.cache/fastembed"]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
 
   # No env_file and no secrets: the browser only talks to this container, which proxies /api to the backend.
