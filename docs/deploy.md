@@ -157,11 +157,18 @@ If Deployment Protection is on, preview URLs need a bypass token; use the produc
 - **Bundle size.** Python limit is 500 MB uncompressed (250 MB for other runtimes). Estimate for the api
   service: installed runtime dependencies about 320 MB (onnxruntime 74, numpy 33 plus numpy.libs 23, hf_xet
   12, lxml 12, tokenizers 12, uvloop 16, the rest small) plus the quantized bge-small model about 65 MB plus
-  sources 0.2 MB: roughly 385 MB. That fits 500 MB with about 115 MB spare, but it would not fit 250 MB. Vercel
-  does not tree-shake Python. Smallest fixes if it is over: drop `uvicorn[standard]` extras (uvloop,
-  watchfiles, websockets, about 20 MB), move pytest/reportlab to the dev group only (already so), or enable
-  Large Functions (Beta, up to 5 GB). Cohere/remote embeddings would remove about 100 MB (onnxruntime plus model)
-  but need a re-ingest in a different vector space.
+  sources 0.2 MB: roughly 385 MB. Since then `uvicorn[standard]` became plain `uvicorn` (about 20 MB less) and
+  `fonttools` was added (about 10 MB), so roughly 375 MB. This is still an estimate, not a measured build.
+  That fits 500 MB with about 125 MB spare, but it would not fit 250 MB. Vercel does not tree-shake Python.
+  If it is over: move pytest/reportlab to the dev group only (already so), or enable Large Functions (Beta,
+  up to 5 GB). Cohere/remote embeddings would remove about 100 MB (onnxruntime plus model) but need a
+  re-ingest in a different vector space.
+- **Vercel is English only.** Deploy with the default `BAAI/bge-small-en-v1.5`, `FTS_CONFIG=english` and the
+  default chunk size. The multilingual models (0.22 to 2.24 GB) do not fit the 500 MB limit, so Turkish or
+  other non-English use is local only, with a bigger model in your own `.env` (see the README section
+  "Turkish / non-English corpora"). One index uses one model: a local database and a Neon database may use
+  different models, but each needs its own ingest, and changing a model means recreating that database and
+  re-ingesting.
 - **Hugging Face cache layout.** The model is cached as `models--*/snapshots/*` symlinks into `blobs/`. If the
   bundler copies symlinks as files, the model counts twice (+65 MB) or the snapshot may not resolve. Unverified.
 - **Cold start.** First request on a new instance imports onnxruntime and loads the model before answering;

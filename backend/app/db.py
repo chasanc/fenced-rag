@@ -9,7 +9,21 @@ SCHEMA = Path(__file__).parent / "store" / "schema.sql"
 # 2: chunks.tsv is a plain column; embedding + tsv are built from "title\n\ntext"
 # 3: refusal_reason allows 'injection'
 SCHEMA_VERSION = 3
-FTS_CONFIG = "english"
+
+# Interpolated into SQL (regconfig literal), so only this allow-list may ever reach it.
+FTS_CONFIGS = ("english", "turkish", "simple")
+
+
+def fts_config() -> str:
+    value = os.environ.get("FTS_CONFIG") or "english"
+    if value not in FTS_CONFIGS:
+        raise RuntimeError(
+            f"FTS_CONFIG={value!r} is not one of {', '.join(FTS_CONFIGS)}"
+        )
+    return value
+
+
+FTS_CONFIG = fts_config()
 
 
 def connect() -> psycopg.Connection:
@@ -37,7 +51,9 @@ def _mismatch(key: str, found: str, want: str) -> RuntimeError:
     )
 
 
-def init_schema(conn: psycopg.Connection, model: str, dim: int) -> None:
+def init_schema(
+    conn: psycopg.Connection, model: str, dim: int, chunking: str | None = None
+) -> None:
     """Create tables (owner role); refuse to run on a different schema version or embedder."""
     if conn.execute("SELECT to_regclass('meta')").fetchone()[0]:
         row = conn.execute(
@@ -52,6 +68,8 @@ def init_schema(conn: psycopg.Connection, model: str, dim: int) -> None:
         "embedder": f"{model}:{dim}",
         "fts_config": FTS_CONFIG,
     }
+    if chunking:  # "size:overlap"; unchanged files are skipped on re-ingest, so a change must fail
+        wanted["chunking"] = chunking
     for key, want in wanted.items():
         conn.execute(
             "INSERT INTO meta VALUES (%s, %s) ON CONFLICT DO NOTHING", (key, want)
@@ -61,6 +79,17 @@ def init_schema(conn: psycopg.Connection, model: str, dim: int) -> None:
         ).fetchone()[0]
         if found != want:
             raise _mismatch(key, found, want)
+
+
+async def verify_index(pool: AsyncConnectionPool, model: str, dim: int) -> None:
+    """Startup check: the index was built with this embedder and FTS config, else results are garbage."""
+    wanted = {"embedder": f"{model}:{dim}", "fts_config": FTS_CONFIG}
+    async with pool.connection() as conn:
+        for key, want in wanted.items():
+            cur = await conn.execute("SELECT value FROM meta WHERE key = %s", (key,))
+            row = await cur.fetchone()
+            if row and row[0] != want:
+                raise _mismatch(key, row[0], want)
 
 
 async def verify_schema(pool: AsyncConnectionPool) -> None:
