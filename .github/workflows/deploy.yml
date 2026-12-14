@@ -30,4 +30,4 @@ jobs:
         run: |
           npx --yes vercel@69.1.0 pull --yes --environment=production --token="$VERCEL_TOKEN"
           npx --yes vercel@69.1.0 build --prod --token="$VERCEL_TOKEN"
-          npx --yes vercel@69.1.0 deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+          npx --yes vercel@69.1.0 deploy --prebuilt --prod --archive=tgz --token="$VERCEL_TOKEN"
