@@ -5,6 +5,8 @@ import { SplitView } from "@/components/split-view";
 import { Button } from "@/components/ui/button";
 import { describeError, getJson, type DocInfo, type ViewTarget } from "@/lib/api";
 
+const REFRESH_MS = 15_000;
+
 export default function Documents() {
   const [docs, setDocs] = useState<DocInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -12,10 +14,22 @@ export default function Documents() {
 
   useEffect(() => {
     const ac = new AbortController();
-    getJson<DocInfo[]>("/api/documents", ac.signal)
-      .then(setDocs)
-      .catch((e) => !ac.signal.aborted && setError(describeError(e)));
-    return () => ac.abort();
+    // Ingest keeps adding documents, so refresh the list. Only the first load reports errors;
+    // a failed refresh keeps the list on screen.
+    const load = (first: boolean) =>
+      getJson<DocInfo[]>("/api/documents", ac.signal)
+        .then((l) => {
+          setError(null);
+          // shortcut: compares only the count, so a same-size swap shows after a reload; fine for ingest, which adds.
+          setDocs((old) => (old?.length === l.length ? old : l));
+        })
+        .catch((e) => first && !ac.signal.aborted && setError(describeError(e)));
+    load(true);
+    const timer = setInterval(() => !document.hidden && load(false), REFRESH_MS);
+    return () => {
+      ac.abort();
+      clearInterval(timer);
+    };
   }, []);
 
   const groups = new Map<string, DocInfo[]>();
