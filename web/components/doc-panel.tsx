@@ -69,7 +69,16 @@ export function DocPanel({ target }: { target: ViewTarget | null }) {
         )}
         {ready?.kind === "html" && (
           // No allow-scripts: the document cannot run code, even if sanitizing missed something.
-          <iframe title={target.title} sandbox="" srcDoc={srcDoc} className="h-full w-full bg-white" />
+          // allow-same-origin only lets this page scroll the frame to the first highlight.
+          <iframe
+            title={target.title}
+            sandbox="allow-same-origin"
+            srcDoc={srcDoc}
+            onLoad={(e) =>
+              e.currentTarget.contentDocument?.querySelector("mark")?.scrollIntoView({ block: "center" })
+            }
+            className="h-full w-full bg-white"
+          />
         )}
       </div>
     </div>
