@@ -25,9 +25,10 @@ txt for the in-page view, so add the extension there too.
 
 ## Swap the embedder
 
-To run the embedder on an NVIDIA GPU (local only, useful for a large `make ingest`), set `EMBED_CUDA=1` and
-install the GPU build in place of the CPU one: `uv pip uninstall fastembed && uv pip install fastembed-gpu
-"onnxruntime-gpu[cuda,cudnn]"` (driver 580+). `uv sync` puts the CPU package back, so repeat the install after it.
+To run the embedder on an NVIDIA GPU (local only, useful for a large `make ingest`), run `make ingest CUDA=1`
+(also `make eval CUDA=1`). It installs the GPU build in place of the CPU one the first time (`make gpu-setup`:
+`fastembed-gpu` + `onnxruntime-gpu[cuda,cudnn]`, driver 580+), sets `EMBED_CUDA=1` and runs with `uv run --no-sync`.
+Without `CUDA=1`, `uv run` syncs the CPU package back, so run `make ingest CUDA=1` every time you want the GPU.
 onnxruntime falls back to the CPU without an error, so check that the "embedder providers" line printed at startup
 lists `CUDAExecutionProvider`. Unset, the embedder is forced onto the CPU. Untested on real hardware.
 
