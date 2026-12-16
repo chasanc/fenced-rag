@@ -29,6 +29,7 @@ services:
       APP_DATABASE_URL: postgresql://rag_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB}
       SOURCES_DIR: /sources
       FASTEMBED_CACHE_DIR: /home/app/.cache/fastembed # shared by the API and the ingest run: one model download
+      EMBED_CUDA: "0" # the image has the CPU fastembed; a host-side EMBED_CUDA=1 in .env would crash the start
       # uvicorn reads this: the client IP comes from X-Forwarded-For only for these proxy addresses.
       FORWARDED_ALLOW_IPS: ${TRUSTED_PROXIES:-127.0.0.1}
     volumes: ["${SOURCES_DIR:-./sources}:/sources:ro", "fastembed_cache:/home/app/.cache/fastembed"]
