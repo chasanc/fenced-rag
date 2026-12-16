@@ -25,6 +25,12 @@ txt for the in-page view, so add the extension there too.
 
 ## Swap the embedder
 
+To run the embedder on an NVIDIA GPU (local only, useful for a large `make ingest`), set `EMBED_CUDA=1` and
+install the GPU build in place of the CPU one: `uv pip uninstall fastembed && uv pip install fastembed-gpu
+"onnxruntime-gpu[cuda,cudnn]"` (driver 580+). `uv sync` puts the CPU package back, so repeat the install after it.
+onnxruntime falls back to the CPU without an error, so check that the "embedder providers" line printed at startup
+lists `CUDAExecutionProvider`. Unset, the embedder is forced onto the CPU. Untested on real hardware.
+
 1. Set `EMBED_MODEL` to another fastembed model (the dimension is read from it), or change
    `load_embedder()` in `ingest/embed.py` to return any object with `name`, `dim`,
    `embed(texts)` and `embed_query(text)`. Models that need a prefix for queries belong in
