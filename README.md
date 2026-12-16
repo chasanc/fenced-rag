@@ -36,7 +36,8 @@ More detail in [docs/](docs/): [architecture](docs/architecture.md), [rules](doc
 ```bash
 make env                  # .env with generated secrets; then add ANTHROPIC_API_KEY (optional, else a fake LLM)
                           # and ADMIN_PASSWORD_HASH (`make admin-hash`)
-make up-local             # throwaway db + ingest of sources/ + backend + web (UI on localhost:3000)
+make up-local             # throwaway db + backend + web (UI on localhost:3000), then ingest of sources/ (the API is up meanwhile)
+                          # ingest on its own: `make ingest`, or `make ingest-watch INTERVAL=3600` to rerun on a schedule
                           # re-run it after adding or changing files in sources/: only changed files are re-indexed
                           # `make up-local INGEST=0` starts the stack without indexing (the index must already exist)
 # Host-side tools (make test / eval / ingest) read DATABASE_URL from .env: port 5433 (DB_PORT) for up-local.

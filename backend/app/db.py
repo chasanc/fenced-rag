@@ -44,6 +44,10 @@ def make_pool() -> AsyncConnectionPool:
     )
 
 
+class NoSchema(RuntimeError):
+    """The owner role has not created the tables yet (no ingest has run). Not a misconfiguration."""
+
+
 def _mismatch(key: str, found: str, want: str) -> RuntimeError:
     return RuntimeError(
         f"{key}: database has {found}, code expects {want}; drop and recreate "
@@ -103,9 +107,9 @@ async def verify_schema(pool: AsyncConnectionPool) -> None:
         except psycopg.errors.UndefinedTable:
             row = None
     if not row:
-        raise RuntimeError(
+        raise NoSchema(
             "no schema yet: run `make ingest` (it creates the tables as the owner "
-            "role), then restart the backend"
+            "role); the API starts without it and serves 503 until then"
         )
     if row[0] != str(SCHEMA_VERSION):
         raise _mismatch("schema_version", row[0], str(SCHEMA_VERSION))
