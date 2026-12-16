@@ -1,36 +1,39 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { SplitView } from "@/components/split-view";
 import { Button } from "@/components/ui/button";
 import { describeError, getJson, type DocInfo, type ViewTarget } from "@/lib/api";
 
-const REFRESH_MS = 15_000;
-
 export default function Documents() {
+  const [refreshing, setRefreshing] = useState(false);
   const [docs, setDocs] = useState<DocInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<ViewTarget | null>(null);
 
-  useEffect(() => {
-    const ac = new AbortController();
-    // Ingest keeps adding documents, so refresh the list. Only the first load reports errors;
-    // a failed refresh keeps the list on screen.
-    const load = (first: boolean) =>
-      getJson<DocInfo[]>("/api/documents", ac.signal)
+  // A failed load keeps the list already on screen and shows the error above it.
+  const load = useCallback(
+    (signal?: AbortSignal) =>
+      getJson<DocInfo[]>("/api/documents", signal)
         .then((l) => {
           setError(null);
-          // shortcut: compares only the count, so a same-size swap shows after a reload; fine for ingest, which adds.
-          setDocs((old) => (old?.length === l.length ? old : l));
+          setDocs(l);
         })
-        .catch((e) => first && !ac.signal.aborted && setError(describeError(e)));
-    load(true);
-    const timer = setInterval(() => !document.hidden && load(false), REFRESH_MS);
-    return () => {
-      ac.abort();
-      clearInterval(timer);
-    };
-  }, []);
+        .catch((e) => !signal?.aborted && setError(describeError(e))),
+    [],
+  );
+
+  useEffect(() => {
+    const ac = new AbortController();
+    load(ac.signal);
+    return () => ac.abort();
+  }, [load]);
+
+  // Manual on purpose: the list query is heavy, so no polling while an ingest runs.
+  const refresh = () => {
+    setRefreshing(true);
+    load().finally(() => setRefreshing(false));
+  };
 
   const groups = new Map<string, DocInfo[]>();
   for (const d of docs ?? []) groups.set(d.collection_display, [...(groups.get(d.collection_display) ?? []), d]);
@@ -38,7 +41,19 @@ export default function Documents() {
   return (
     <SplitView target={target} onClose={() => setTarget(null)}>
       <div className="h-full overflow-y-auto p-4">
-        <h1 className="mb-3 text-lg font-semibold">Documents</h1>
+        <div className="mb-3 flex items-center gap-2">
+          <h1 className="text-lg font-semibold">Documents</h1>
+          {docs && <span className="text-xs text-muted-foreground">{docs.length}</span>}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto text-xs text-muted-foreground"
+            disabled={refreshing}
+            onClick={refresh}
+          >
+            {refreshing ? "Refreshing..." : "Refresh"}
+          </Button>
+        </div>
         {error && <p role="alert" className="text-sm">{error}</p>}
         {!docs && !error && <p className="text-sm text-muted-foreground">Loading...</p>}
         {docs?.length === 0 && <p className="text-sm text-muted-foreground">No documents are indexed yet.</p>}
