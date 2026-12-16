@@ -31,6 +31,7 @@ jobs:
     steps:
       - name: Check for the secret
         id: gate
+        working-directory: . # backend/ does not exist before the checkout below
         run: |
           if [ -z "$NEON_DATABASE_URL" ]; then
             echo "::notice::NEON_DATABASE_URL is not set; skipping ingest."
