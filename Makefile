@@ -1,6 +1,16 @@
-.PHONY: up up-local down test eval stress ingest cleanup admin-hash env web-dev web-build
+.PHONY: gpu-setup up up-local down test eval stress ingest cleanup admin-hash env web-dev web-build
 
 REALDB = -f docker-compose.yml -f docker-compose.realdb.yml
+
+# `make ingest CUDA=1` (or eval) embeds on the NVIDIA GPU: installs the GPU build of fastembed once, then runs
+# without `uv run` re-syncing the CPU package back. Local only; needs driver 580+.
+ifneq ($(CUDA),)
+export EMBED_CUDA = 1
+endif
+UVRUN = uv run $(if $(CUDA),--no-sync) --env-file ../.env
+
+gpu-setup:
+	cd backend && (uv pip show fastembed-gpu >/dev/null 2>&1 || { uv pip uninstall fastembed && uv pip install fastembed-gpu "onnxruntime-gpu[cuda,cudnn]"; })
 
 # Backend against your own Postgres (external network, see docker-compose.realdb.yml).
 up:
@@ -28,8 +38,8 @@ test:
 
 # Fake-LLM evals against the already ingested index (run `make ingest` first). Exits 1 below the bar or on any
 # leaked canary. Real model: cd backend && uv run --env-file ../.env python -m app.evals --model real --max-spend 0.50
-eval:
-	cd backend && uv run --env-file ../.env python -m app.evals
+eval: $(if $(CUDA),gpu-setup)
+	cd backend && $(UVRUN) python -m app.evals
 
 # k6 in Docker against backends you started yourself (see stress/ and the README). The scripts are baked into
 # the image because Docker Desktop cannot bind-mount this folder. STRESS_URL needs RATE_LIMIT_CHAT set high and
@@ -53,8 +63,8 @@ web-build:
 	cd web && npm run build
 
 # Host-side run: reads the owner DATABASE_URL from .env.
-ingest:
-	cd backend && uv run --env-file ../.env python -m app.ingest.run
+ingest: $(if $(CUDA),gpu-setup)
+	cd backend && $(UVRUN) python -m app.ingest.run
 
 # One housekeeping run (old rate-limit windows, expired sessions, query_log retention) as the API role.
 cleanup:

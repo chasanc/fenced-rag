@@ -17,7 +17,11 @@ class Embedder:
 
         self.name = model
         self.dim = TextEmbedding.get_embedding_size(model)
-        self._model = TextEmbedding(model, cache_dir=cache_dir)
+        # EMBED_CUDA=1 needs fastembed-gpu (a different package from fastembed); see .env.example.
+        cuda = os.environ.get("EMBED_CUDA") == "1"
+        self._model = TextEmbedding(model, cache_dir=cache_dir, cuda=cuda)
+        if cuda:  # onnxruntime falls back to the CPU silently, so say what we got
+            print("embedder providers:", self._model.model.model.get_providers())
         self._query_prefix, self._passage_prefix = prefixes_for(model)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
