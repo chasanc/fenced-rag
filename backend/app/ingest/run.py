@@ -252,7 +252,12 @@ def main() -> None:
                 0
             ]:
                 try:
-                    print(run(conn, embedder, root, prune="--prune" in args))
+                    summary = run(conn, embedder, root, prune="--prune" in args)
+                    print(summary)
+                    if summary.startswith(
+                        "interrupted"
+                    ):  # Ctrl+C: stop, do not wait for the next round
+                        return
                 except SystemExit as e:
                     if every is None:
                         raise
@@ -263,7 +268,11 @@ def main() -> None:
                 print("ingest: another run holds the lock, skipping", file=sys.stderr)
             if every is None:
                 return
-            time.sleep(every)
+            try:
+                time.sleep(every)
+            except KeyboardInterrupt:  # Ctrl+C while waiting is a normal way to stop
+                print("ingest: stopped", file=sys.stderr)
+                return
 
 
 if __name__ == "__main__":
