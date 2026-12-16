@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { HttpError, describeError, getJson, type DocInfo, type ViewTarget } from "@/lib/api";
 import { markHtml } from "@/lib/highlight";
 
@@ -27,6 +28,17 @@ type State = { id: string; kind: "pdf" | "html" | "error"; html?: string; error?
 export function DocPanel({ target }: { target: ViewTarget | null }) {
   const [state, setState] = useState<State | null>(null);
   const id = target?.docId;
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [hit, setHit] = useState({ at: 0, count: 0 });
+
+  // Scrolls the frame to highlight number `at` (wrapping around) and remembers where it is.
+  const goTo = (at: number) => {
+    const marks = frame.current?.contentDocument?.querySelectorAll("mark");
+    if (!marks?.length) return setHit({ at: 0, count: 0 });
+    const i = ((at % marks.length) + marks.length) % marks.length;
+    marks[i].scrollIntoView({ block: "center" });
+    setHit({ at: i, count: marks.length });
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -60,7 +72,14 @@ export function DocPanel({ target }: { target: ViewTarget | null }) {
   const ready = state?.id === target.docId ? state : null;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <h2 className="truncate border-b p-2 text-sm font-medium">{target.title}</h2>
+      <div className="flex items-center gap-2 border-b p-2">
+        <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{target.title}</h2>
+        {ready?.kind === "html" && hit.count > 0 && (
+          <Button variant="outline" size="sm" onClick={() => goTo(hit.at + 1)}>
+            Next highlight ({hit.at + 1}/{hit.count})
+          </Button>
+        )}
+      </div>
       <div className="min-h-0 flex-1">
         {!ready && <p className="p-4 text-sm text-muted-foreground">Loading...</p>}
         {ready?.kind === "error" && <p role="alert" className="p-4 text-sm">{ready.error}</p>}
@@ -69,7 +88,15 @@ export function DocPanel({ target }: { target: ViewTarget | null }) {
         )}
         {ready?.kind === "html" && (
           // No allow-scripts: the document cannot run code, even if sanitizing missed something.
-          <iframe title={target.title} sandbox="" srcDoc={srcDoc} className="h-full w-full bg-white" />
+          // allow-same-origin only lets this page scroll the frame to the first highlight.
+          <iframe
+            ref={frame}
+            title={target.title}
+            sandbox="allow-same-origin"
+            srcDoc={srcDoc}
+            onLoad={() => goTo(0)}
+            className="h-full w-full bg-white"
+          />
         )}
       </div>
     </div>
