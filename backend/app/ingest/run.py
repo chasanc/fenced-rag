@@ -217,13 +217,53 @@ def run(conn, embedder, root: Path, prune: bool = False) -> str:
     return summary
 
 
+LOCK_ID = 727274  # arbitrary; the same on every host so two ingests of one database never overlap
+
+
+def watch_seconds(args: list[str]) -> int | None:
+    """`--watch N`: rerun every N seconds in this process (the model loads once). None = single run."""
+    if "--watch" not in args:
+        return None
+    try:
+        n = int(args[args.index("--watch") + 1])
+    except (IndexError, ValueError):
+        raise SystemExit("usage: --watch SECONDS") from None
+    if n < 1:
+        raise SystemExit("--watch needs SECONDS >= 1")
+    return n
+
+
 def main() -> None:
+    args = sys.argv[1:]
     root = Path(os.environ.get("SOURCES_DIR", "../sources")).resolve()
     size, overlap = chunk_params()  # fail before the model loads
     embedder = load_embedder()
+    every = watch_seconds(args)
     with connect() as conn:
         init_schema(conn, embedder.name, embedder.dim, chunking=f"{size}:{overlap}")
-        print(run(conn, embedder, root, prune="--prune" in sys.argv[1:]))
+        if (
+            "--init-only" in args
+        ):  # tables only, so the API can start while the real ingest is still to come
+            print("schema ready")
+            return
+        while True:
+            # Session lock: released when the connection closes, so a crashed run never blocks the next one.
+            if conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_ID,)).fetchone()[
+                0
+            ]:
+                try:
+                    print(run(conn, embedder, root, prune="--prune" in args))
+                except SystemExit as e:
+                    if every is None:
+                        raise
+                    print(e, file=sys.stderr)  # a bad run must not end the schedule
+                finally:
+                    conn.execute("SELECT pg_advisory_unlock(%s)", (LOCK_ID,))
+            else:
+                print("ingest: another run holds the lock, skipping", file=sys.stderr)
+            if every is None:
+                return
+            time.sleep(every)
 
 
 if __name__ == "__main__":

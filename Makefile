@@ -1,4 +1,4 @@
-.PHONY: gpu-setup up up-local down test eval stress ingest cleanup admin-hash env web-dev web-build
+.PHONY: gpu-setup ingest-watch init-db up up-local down test eval stress ingest cleanup admin-hash env web-dev web-build
 
 REALDB = -f docker-compose.yml -f docker-compose.realdb.yml
 
@@ -18,8 +18,10 @@ up:
 
 # Whole local stack in order: throwaway pgvector container bootstrapped with the same file you run by hand on a
 # real server (copied in, not bind-mounted: Docker Desktop may not share this folder), then ingest of sources/
-# inside the backend image (owner role; creates the schema, re-indexes only changed files), then backend + web.
-# Safe to re-run. COMPOSE can be overridden, e.g. to use another project name. INGEST=0 skips the ingest step (index must exist).
+# inside the backend image (owner role; re-indexes only changed files). The tables are created first and backend +
+# web start before the ingest, so the API is up during a long run (503 on chat until the first files are in).
+# Safe to re-run. COMPOSE can be overridden, e.g. to use another project name. INGEST=0 skips the ingest step
+# (then run `make ingest`, or `make ingest-watch` for a schedule, on the host).
 COMPOSE ?= docker compose
 INGEST ?= 1
 up-local:
@@ -27,8 +29,9 @@ up-local:
 	$(COMPOSE) cp backend/app/store/bootstrap.sql db:/tmp/bootstrap.sql
 	$(COMPOSE) exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d postgres -v owner_pw="$$POSTGRES_PASSWORD" -v app_pw="$$APP_DB_PASSWORD" -f /tmp/bootstrap.sql'
 	$(COMPOSE) --profile localdb build backend
-	$(if $(filter 0,$(INGEST)),,$(COMPOSE) --profile localdb run --rm backend uv run --no-sync python -m app.ingest.run)
+	$(COMPOSE) --profile localdb run --rm backend uv run --no-sync python -m app.ingest.run --init-only
 	$(COMPOSE) --profile localdb up --build -d
+	$(if $(filter 0,$(INGEST)),,$(COMPOSE) --profile localdb run --rm backend uv run --no-sync python -m app.ingest.run)
 
 down:
 	docker compose --profile localdb down
@@ -65,6 +68,16 @@ web-build:
 # Host-side run: reads the owner DATABASE_URL from .env.
 ingest: $(if $(CUDA),gpu-setup)
 	cd backend && $(UVRUN) python -m app.ingest.run
+
+# Ingest on a schedule from one process (the model loads once): rerun every INTERVAL seconds, changed files only.
+# A lock in the database keeps two ingests from overlapping; Ctrl+C stops it. `make ingest-watch CUDA=1` for the GPU.
+INTERVAL ?= 3600
+ingest-watch: $(if $(CUDA),gpu-setup)
+	cd backend && $(UVRUN) python -m app.ingest.run --watch $(INTERVAL)
+
+# Create the tables only (no files indexed), e.g. to start the API before the first ingest.
+init-db: $(if $(CUDA),gpu-setup)
+	cd backend && $(UVRUN) python -m app.ingest.run --init-only
 
 # One housekeeping run (old rate-limit windows, expired sessions, query_log retention) as the API role.
 cleanup:

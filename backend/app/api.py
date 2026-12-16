@@ -9,13 +9,14 @@ from urllib.parse import urlsplit
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
 from app.access import WILDCARD, allowed_for, public_setting
 from app.admin import no_store, router as admin_router, valid_session
 from app.cleanup import cleanup_loop, run_cleanup
-from app.db import fts_config, make_pool, verify_index, verify_schema
+from app.db import NoSchema, fts_config, make_pool, verify_index, verify_schema
 from app.documents import router as documents_router
 from app.generate import LLM, ModelRefused, Usage, make_llm
 from app.ingest.embed import load_embedder
@@ -77,14 +78,49 @@ def check_env() -> None:
         )
 
 
+async def ensure_index(st) -> bool:
+    """True once the tables exist and match this embedder; checked again on each request until then."""
+    if st.index_ready:
+        return True
+    try:
+        await verify_schema(st.pool)
+    except NoSchema as e:
+        log.warning("index not ready: %s", e)
+        return False
+    await verify_index(st.pool, st.embedder.name, st.embedder.dim)
+    st.index_ready = True
+    return True
+
+
+INDEX_PATHS = ("/api/chat", "/api/documents", "/api/admin")
+
+
+async def index_gate(request: Request, call_next):
+    st = request.app.state
+    if getattr(st, "index_ready", True) or not request.url.path.startswith(INDEX_PATHS):
+        return await call_next(request)
+    try:
+        if await ensure_index(st):
+            return await call_next(request)
+        detail = "The index is not built yet: ingest has not run. Try again later."
+    except (
+        RuntimeError
+    ) as e:  # embedder / schema version mismatch: ingest must be rerun
+        log.error("index unusable: %s", e)
+        detail = "The index does not match this server's configuration."
+    return JSONResponse({"detail": detail}, status_code=503)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     check_env()
     app.state.pool = make_pool()
     await app.state.pool.open()
-    await verify_schema(app.state.pool)
     app.state.embedder = load_embedder()
-    await verify_index(app.state.pool, app.state.embedder.name, app.state.embedder.dim)
+    app.state.index_ready = False
+    # An empty database is not an error: ingest runs separately and the API stays up (503 until it has).
+    # A schema from another embedder or version still stops the start: results would be garbage.
+    await ensure_index(app.state)
     app.state.llm = make_llm()
     # On Vercel there is no long-lived process: the daily Cron route calls run_cleanup instead.
     task = (
@@ -102,6 +138,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="fenced-rag", lifespan=lifespan)
 app.middleware("http")(no_store)
+app.middleware("http")(index_gate)
 app.include_router(admin_router)
 app.include_router(documents_router)
 
