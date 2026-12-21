@@ -67,6 +67,14 @@ To stay on Anthropic, set `LLM_MODEL` to a model listed in `ANTHROPIC_PRICES` in
 spend cap need a verified price. Add a row after checking the pricing page. Without `ANTHROPIC_API_KEY`, `FakeLLM` answers (its delay is
 `FAKE_LLM_DELAY_MS`, default 1500).
 
+## Answer wording: `ANSWER_SOURCE_PHRASE`
+
+Left to itself the model opens answers with phrases like "Metne göre" ("according to the text"). Set
+`ANSWER_SOURCE_PHRASE=Ahmed Hulusi'nin yazılarına göre` in `.env` and restart the backend to make it use that
+wording instead. It adds one rule to the answer prompt, is translated when the question is in another
+language, and only the wording changes: the "only facts in the chunks" and citation rules stay as they are.
+The value is read once at start-up and collapsed to one line.
+
 ## Re-tune `RETRIEVE_MIN_SCORE`
 
 Run `make ingest`, then `make eval`. The report in `evals/results/` has a sweep table (refusal
@@ -76,3 +84,8 @@ questions (low recall of answers) and answering off-corpus ones, with zero leaks
 as `RETRIEVE_MIN_SCORE`, or change `DEFAULT_MIN_SCORE` in `retrieve.py`; `python -m app.evals
 --threshold 0.62` tries one value. Add your own questions to `evals/canaries.yml` and
 `evals/questions.yml` first, or the numbers describe the sample corpus, not yours.
+
+With `intfloat/multilingual-e5-large` no cutoff works well: every score falls between about 0.70 and
+0.80 and the answerable and off-corpus ranges are 0.007 apart on the sample corpus. The default 0.60
+then never refuses on score, so `make eval` reports a refusal recall of 0.571 and exits 1. That is expected
+with this model: the answer prompt's "Not in the documents." rule is the only guard against off-topic questions.

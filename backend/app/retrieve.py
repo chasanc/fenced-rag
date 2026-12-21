@@ -13,8 +13,11 @@ EF_SEARCH = 80
 # corpus (13 Dec 2026): lowest answerable question scores 0.612, highest off-corpus one 0.612 (a 0.0004 gap), so
 # no threshold separates them cleanly; 0.60 never refuses an answerable question and refuses 19 of 20 off-corpus ones.
 # Override with RETRIEVE_MIN_SCORE; cosine scales differ per model, so re-tune it (`make eval`) after changing EMBED_MODEL.
+# multilingual-e5-large (16 Dec 2026): scores sit in 0.70-0.80 for everything (lowest answerable 0.793, highest
+# off-corpus 0.786), so 0.60 never refuses on score and `make eval` fails refusal_recall (0.571). Left as is on purpose:
+# a cutoff near 0.79 would refuse real Turkish questions; there the prompt's "Not in the documents." rule does the work.
 DEFAULT_MIN_SCORE = 0.60
-TOP_K = 5
+TOP_K = 10
 
 
 @dataclass
