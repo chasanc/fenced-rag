@@ -36,8 +36,8 @@ def make_pool() -> AsyncConnectionPool:
     # serves many concurrent requests. Opened/closed in the API lifespan.
     return AsyncConnectionPool(
         os.environ["APP_DATABASE_URL"],
-        min_size=int(os.environ.get("DB_POOL_MIN", 2)),
-        max_size=int(os.environ.get("DB_POOL_MAX", 10)),
+        min_size=int(os.environ.get("DB_POOL_MIN", "2")),
+        max_size=int(os.environ.get("DB_POOL_MAX", "10")),
         # prepare_threshold=None: server-side prepared statements break behind PgBouncer (Neon pooler).
         kwargs={"autocommit": True, "prepare_threshold": None},
         open=False,
@@ -59,7 +59,7 @@ def init_schema(
     conn: psycopg.Connection, model: str, dim: int, chunking: str | None = None
 ) -> None:
     """Create tables (owner role); refuse to run on a different schema version or embedder."""
-    if conn.execute("SELECT to_regclass('meta')").fetchone()[0]:
+    if conn.execute("SELECT to_regclass('meta')").fetchone()[0]:  # type: ignore[index]  # SELECT without FROM always returns a row
         row = conn.execute(
             "SELECT value FROM meta WHERE key = 'schema_version'"
         ).fetchone()
@@ -80,7 +80,7 @@ def init_schema(
         )
         found = conn.execute(
             "SELECT value FROM meta WHERE key = %s", (key,)
-        ).fetchone()[0]
+        ).fetchone()[0]  # type: ignore[index]  # the row was inserted just above
         if found != want:
             raise _mismatch(key, found, want)
 

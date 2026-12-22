@@ -7,7 +7,6 @@ Fake embedder and FakeLLM only; the `exec` collection holds the secret ZEBRA-424
 import os
 from pathlib import Path
 
-import httpx
 import psycopg
 import pytest
 
@@ -16,7 +15,7 @@ from app.admin import ph
 from app.generate import FakeLLM
 from app.ingest.run import doc_id
 from tests.test_chat_db import FakeEmbedder
-from tests.test_documents_db import call, scratch  # noqa: F401 (scratch is a fixture)
+from tests.test_documents_db import call
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
@@ -42,7 +41,7 @@ def secret_question(url) -> str:
     with psycopg.connect(url, autocommit=True) as conn:
         (text,) = conn.execute(
             "SELECT k.text FROM chunks k JOIN documents d ON d.id = k.doc_id WHERE d.collection = 'exec'"
-        ).fetchone()
+        ).fetchone()  # type: ignore[misc]  # ingested by the fixture; None would fail the test anyway
     assert SECRET in text
     return text[:500]
 

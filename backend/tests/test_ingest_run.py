@@ -47,7 +47,9 @@ def test_title_is_file_name_as_words():
 
 
 def test_schema_version_bumped_so_old_indexes_must_be_rebuilt():
-    assert SCHEMA_VERSION >= 3  # v1 embedded bare chunk text, v2 lacked the 'injection' refusal reason
+    assert (
+        SCHEMA_VERSION >= 3
+    )  # v1 embedded bare chunk text, v2 lacked the 'injection' refusal reason
 
 
 def test_scan_skips_unsupported_types(tmp_path):

@@ -61,7 +61,7 @@ async def generate_cited(
             gen = await llm.answer(question, chunks)
         except Exception as e:
             # Tokens already spent (earlier attempt, or a refused call) must still reach the monthly cap.
-            e.usage = total + getattr(e, "usage", Usage())
+            e.usage = total + getattr(e, "usage", Usage())  # type: ignore[attr-defined]  # ad hoc, read back with getattr
             raise
         total += gen.usage
         text = gen.text

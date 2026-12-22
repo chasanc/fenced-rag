@@ -52,7 +52,7 @@ async def hit(pool: AsyncConnectionPool, key: str, window: int) -> tuple[int, in
             " RETURNING n, ceil(extract(epoch FROM window_start) + %(w)s - extract(epoch FROM now()))::int",
             {"k": key, "w": window},
         )
-        n, retry = await cur.fetchone()
+        n, retry = await cur.fetchone()  # type: ignore[misc]  # upsert with RETURNING always returns a row
     return n, max(retry, 1)
 
 
@@ -84,5 +84,5 @@ async def budget_exhausted(pool: AsyncConnectionPool) -> bool:
             "SELECT COALESCE(sum(input_tokens + output_tokens), 0) FROM usage_monthly"
             " WHERE month = date_trunc('month', now() AT TIME ZONE 'UTC')::date"
         )
-        (used,) = await cur.fetchone()
+        (used,) = await cur.fetchone()  # type: ignore[misc]  # an aggregate always returns a row
     return used >= token_cap()

@@ -12,7 +12,12 @@ from fastapi.testclient import TestClient
 from app import api, limits
 from app.generate import FakeLLM, Generation, ModelRefused, Usage
 from app.retrieve import Chunk, Retrieval
-from app.rules import cited_chunk_ids, generate_cited, is_attack_question, looks_like_injection
+from app.rules import (
+    cited_chunk_ids,
+    generate_cited,
+    is_attack_question,
+    looks_like_injection,
+)
 
 CHUNKS = [
     Chunk(f"c{i}", f"d{i}", f"T{i}", None, f"text {i}", 0.9, 0.9) for i in (1, 2, 3)
