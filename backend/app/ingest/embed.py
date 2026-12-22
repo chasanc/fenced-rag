@@ -21,7 +21,7 @@ class Embedder:
         cuda = os.environ.get("EMBED_CUDA") == "1"
         self._model = TextEmbedding(model, cache_dir=cache_dir, cuda=cuda)
         if cuda:  # onnxruntime falls back to the CPU silently, so say what we got
-            print("embedder providers:", self._model.model.model.get_providers())
+            print("embedder providers:", self._model.model.model.get_providers())  # type: ignore[attr-defined]  # not declared by fastembed's base class
         self._query_prefix, self._passage_prefix = prefixes_for(model)
 
     def embed(self, texts: list[str]) -> list[list[float]]:

@@ -36,7 +36,7 @@ def _parse(path: Path) -> list[Section]:
         text = tree.body.text(separator="\n", strip=True) if tree.body else ""
         return [(None, text)] if text else []
     if ext == ".docx":
-        doc = Document(path)
+        doc = Document(path)  # type: ignore[arg-type]  # a Path works at runtime, the hint omits it
         # iter_inner_content keeps paragraphs and tables in document order; table rows become " | " lines.
         lines = [
             b.text

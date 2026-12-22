@@ -133,7 +133,13 @@ async def search(
 ) -> Retrieval:
     if not allowed:
         return Retrieval([], None, "no_hits")
-    params = {"q": str(vector), "text": text, "fts": FTS_CONFIG, "coll": allowed, "n": 4 * k}
+    params = {
+        "q": str(vector),
+        "text": text,
+        "fts": FTS_CONFIG,
+        "coll": allowed,
+        "n": 4 * k,
+    }
     async with pool.connection() as conn, conn.transaction():
         # Transaction-local (set_config(..., true) = SET LOCAL): the pool is shared and Neon pools per transaction.
         # relaxed_order may return rows slightly out of order; _VEC re-sorts them in its outer query (the
@@ -150,7 +156,7 @@ async def search(
         r[0]: r for r in vec_rows
     }  # vector rows carry the similarity
     fused = rrf([r[0] for r in vec_rows], [r[0] for r in fts_rows])[:k]
-    chunks = [Chunk(*rows[id_][:5], score, rows[id_][5]) for id_, score in fused]
+    chunks = [Chunk(*rows[id_][:5], score, rows[id_][5]) for id_, score in fused]  # type: ignore[call-arg]  # mypy cannot size the row slice
     best = vec_rows[0][5] if vec_rows else None
     return Retrieval(
         chunks, best, refusal(best, threshold if threshold is not None else min_score())

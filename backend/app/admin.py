@@ -121,7 +121,7 @@ async def login(request: Request, body: Login, response: Response) -> dict:
         ok = False
     if not ok:
         raise HTTPException(401, "wrong password")
-    hours = int(os.environ.get("ADMIN_SESSION_HOURS", 12))
+    hours = int(os.environ.get("ADMIN_SESSION_HOURS", "12"))
     token = secrets.token_urlsafe(32)
     try:
         async with request.app.state.pool.connection() as conn:
@@ -140,7 +140,9 @@ async def login(request: Request, body: Login, response: Response) -> dict:
         httponly=True,
         samesite="strict",
         path="/",
-        secure=ui_origin().startswith("https://"),  # the backend only sees the proxy's Host
+        secure=ui_origin().startswith(
+            "https://"
+        ),  # the backend only sees the proxy's Host
     )
     return {"ok": True}
 

@@ -14,7 +14,7 @@ from app.db import FTS_CONFIG, init_schema
 from app.ingest.run import run
 from app.retrieve import _FTS, _fts_sql, search
 
-URL = os.environ.get("TEST_DATABASE_URL")
+URL = os.environ.get("TEST_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
 
 
@@ -43,7 +43,9 @@ def scratch_url(tmp_path: Path):
                 (tmp_path / "d" / f"common{i}.txt").write_text(
                     "apples apples apples apples are common here"
                 )
-            (tmp_path / "d" / "rare.txt").write_text("one marmoset ate apples")  # ... one with a rare one too
+            (tmp_path / "d" / "rare.txt").write_text(
+                "one marmoset ate apples"
+            )  # ... one with a rare one too
             (tmp_path / "c" / "three.txt").write_text("quokka and wombat live here")
             (tmp_path / "a" / "one.txt").write_text("apples grow on trees in orchards")
             (tmp_path / "a" / "two.txt").write_text("the zyxwv protocol is rare")
@@ -99,7 +101,7 @@ def test_keyword_leg_ranks_rare_term_above_common_term(scratch_url):
     with psycopg.connect(scratch_url) as conn:
         rows = conn.execute(
             _FTS,
-            {"fts": FTS_CONFIG,"text": "marmoset apples", "coll": ["d"], "n": 20},
+            {"fts": FTS_CONFIG, "text": "marmoset apples", "coll": ["d"], "n": 20},
         ).fetchall()
     assert rows[0][2] == "rare"
     assert len(rows) == 9  # every chunk containing either term still matches

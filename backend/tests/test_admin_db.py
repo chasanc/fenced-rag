@@ -12,7 +12,7 @@ from app.admin import ph
 from app.generate import FakeLLM
 from app.ingest.run import doc_id
 from tests.test_chat_db import FakeEmbedder
-from tests.test_documents_db import call, scratch  # noqa: F401 (scratch is a fixture)
+from tests.test_documents_db import call
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
@@ -230,7 +230,9 @@ def test_anonymous_collections_are_ignored_and_admin_can_read_exec(
     assert "ZEBRA-424242" not in str(anon)
     assert admin["refused"] is False and "ZEBRA-424242" in admin["answer"]
     assert unknown.status_code == 422
-    assert "ZEBRA-424242" not in str(default)  # an admin who picks nothing gets the public tier
+    assert "ZEBRA-424242" not in str(
+        default
+    )  # an admin who picks nothing gets the public tier
     assert [d["collection"] for d in listed] == ["exec"]
     assert {d["collection"] for d in anon_list} == {"public"}
     logged = sql(scratch, "SELECT collections FROM query_log ORDER BY id")

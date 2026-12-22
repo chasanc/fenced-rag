@@ -1,0 +1,21 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+  - repo: local
+    hooks:
+      # Local so mypy sees the project's locked dependencies instead of a second list kept here.
+      - id: mypy
+        name: mypy
+        entry: >-
+          uv run --directory backend --locked --group evals
+          --with mypy==2.5.0
+          --with types-Markdown==3.11.4.20261217
+          --with types-PyYAML==6.0.12.20261220
+          --with types-reportlab==5.1.3.20261221
+          mypy
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false

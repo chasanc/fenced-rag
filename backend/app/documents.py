@@ -7,8 +7,8 @@ import os
 import re
 from pathlib import Path
 
-import markdown
 import mammoth
+import markdown
 import nh3
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request

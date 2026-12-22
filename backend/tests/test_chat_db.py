@@ -8,7 +8,6 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
 from psycopg_pool import AsyncConnectionPool
 
@@ -19,7 +18,7 @@ from app.generate import FakeLLM
 from app.ingest.run import run
 from app.limits import budget_exhausted, hit
 
-URL = os.environ.get("TEST_DATABASE_URL")
+URL = os.environ.get("TEST_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
 
 
@@ -223,7 +222,9 @@ def test_least_privilege_role_can_serve_chat_and_cleanup(app_url, monkeypatch):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 await conn.execute("UPDATE chunks SET text = 'x'")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                await conn.execute("INSERT INTO collections (name, display_name) VALUES ('evil', 'Evil')")
+                await conn.execute(
+                    "INSERT INTO collections (name, display_name) VALUES ('evil', 'Evil')"
+                )
         return await run_cleanup(pool)
 
     done = with_pool(app_url, go)

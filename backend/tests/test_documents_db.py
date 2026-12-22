@@ -16,7 +16,7 @@ from app.db import init_schema
 from app.ingest.run import doc_id, run
 from tests.test_chat_db import FakeEmbedder
 
-URL = os.environ.get("TEST_DATABASE_URL")
+URL = os.environ.get("TEST_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
 
 

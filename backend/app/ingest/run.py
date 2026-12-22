@@ -188,7 +188,7 @@ def run(conn, embedder, root: Path, prune: bool = False) -> str:
             try:
                 n = ingest_file(conn, embedder, root, files[key], found[key])
                 chunks += n
-            except Exception as e:  # one bad file must not abort the run
+            except Exception as e:  # noqa: BLE001 (one bad file must not abort the run)
                 failed += 1
                 status = "failed"
                 print(f"failed {key}: {e}", file=sys.stderr)
@@ -248,7 +248,7 @@ def main() -> None:
             return
         while True:
             # Session lock: released when the connection closes, so a crashed run never blocks the next one.
-            if conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_ID,)).fetchone()[
+            if conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_ID,)).fetchone()[  # type: ignore[index]  # SELECT without FROM always returns a row
                 0
             ]:
                 try:

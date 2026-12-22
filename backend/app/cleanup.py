@@ -16,10 +16,10 @@ async def run_cleanup(pool: AsyncConnectionPool) -> dict[str, int]:
     One transaction under a transaction-level advisory lock (safe behind PgBouncer): if another instance
     holds it, this run does nothing and returns {}. The deletes are idempotent.
     """
-    days = int(os.environ.get("QUERY_LOG_RETENTION_DAYS", 90))
+    days = int(os.environ.get("QUERY_LOG_RETENTION_DAYS", "90"))
     async with pool.connection() as conn, conn.transaction():
         cur = await conn.execute("SELECT pg_try_advisory_xact_lock(%s)", (LOCK_ID,))
-        if not (await cur.fetchone())[0]:
+        if not (await cur.fetchone())[0]:  # type: ignore[index]  # SELECT without FROM always returns a row
             return {}
         counts = {
             # 1 day: the admin page shows rate-limit hits for the last 24 h.
@@ -49,7 +49,7 @@ async def cleanup_loop(pool: AsyncConnectionPool, every_s: int = 3600) -> None:
     while True:
         try:
             print("cleanup:", await run_cleanup(pool))
-        except Exception as e:  # a failed run must not kill the loop
+        except Exception as e:  # noqa: BLE001 (a failed run must not kill the loop)
             print(f"cleanup failed: {e}")
         await asyncio.sleep(every_s)
 

@@ -90,7 +90,7 @@ def test_query_is_fenced_to_public_collections(setup):
 
 
 def test_path_escaping_sources_dir_is_refused(setup):
-    make, _, tmp = setup
+    _, _, tmp = setup
     root = tmp / "sources"
     root.mkdir()
     (tmp / "secret.txt").write_text("secret")

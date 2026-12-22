@@ -14,7 +14,8 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
 from app.access import WILDCARD, allowed_for, public_setting
-from app.admin import no_store, router as admin_router, valid_session
+from app.admin import no_store, valid_session
+from app.admin import router as admin_router
 from app.cleanup import cleanup_loop, run_cleanup
 from app.db import NoSchema, fts_config, make_pool, verify_index, verify_schema
 from app.documents import router as documents_router

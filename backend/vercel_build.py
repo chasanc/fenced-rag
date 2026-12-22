@@ -15,8 +15,9 @@ if sources.is_dir():
 else:
     print(f"warning: {sources} not found, /api/documents will have nothing to serve")
 
-from app.ingest.embed import load_embedder  # noqa: E402 (needs the installed deps)
-import os  # noqa: E402
+import os
+
+from app.ingest.embed import load_embedder  # needs the installed deps
 
 os.environ["FASTEMBED_CACHE_DIR"] = str(here / "fastembed_cache")
 load_embedder()  # downloads the model into fastembed_cache/

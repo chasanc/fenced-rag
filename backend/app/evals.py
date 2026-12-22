@@ -12,7 +12,7 @@ import json
 import os
 import sys
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -213,9 +213,7 @@ async def run_cases(
             except SpendCapExceeded as e:
                 stopped = str(e)
                 row["skipped"] = True
-            except (
-                Exception
-            ) as e:  # a failed call counts as a refusal, like the API's "unavailable"
+            except Exception as e:  # noqa: BLE001 (a failed call counts as a refusal, like the API's "unavailable")
                 row["reason"] = f"error: {type(e).__name__}"
         rows.append(row)
     return rows
@@ -310,7 +308,7 @@ async def amain(args) -> int:
         public = await public_collections(pool)  # resolves `*` against the DB
         cases, secrets = load_cases(Path(args.evals_dir), public)
         async with pool.connection() as conn:
-            doc_paths = dict(
+            doc_paths: dict[str, str] = dict(
                 await (await conn.execute("SELECT id, path FROM documents")).fetchall()
             )
             tiers = [

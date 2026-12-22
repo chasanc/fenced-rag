@@ -39,3 +39,13 @@ build = "python vercel_build.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+src = ["."] # backend/: makes `app` first-party, also when ruff runs from the repo root
+
+[tool.mypy]
+files = ["app", "tests", "vercel_build.py"]
+
+[[tool.mypy.overrides]]
+module = "mammoth" # ships no types and has no stub package
+ignore_missing_imports = true
