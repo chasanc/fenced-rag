@@ -1,3 +1,5 @@
+.env
+.env.*
 stress
 evals
 backend/tests

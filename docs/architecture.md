@@ -21,8 +21,8 @@ flowchart LR
 - **Postgres + pgvector**: vectors (HNSW, cosine), keyword search (`tsvector` + GIN), rate-limit
   counters, usage, query log and admin sessions in one database.
 - **ingest CLI** (`make ingest`): parses, chunks, embeds and upserts `sources/`. It is a separate
-  process so parsing and embedding memory never lives in the API. It skips files whose sha256 has
-  not changed and removes documents whose file is gone.
+  process so parsing and embedding memory never lives in the API. It first removes documents whose
+  file is gone, then embeds new and changed files; files whose sha256 has not changed are skipped.
 
 ## Roles
 
