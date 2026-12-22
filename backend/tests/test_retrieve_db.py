@@ -105,6 +105,22 @@ def test_keyword_leg_ranks_rare_term_above_common_term(scratch_url):
     assert len(rows) == 9  # every chunk containing either term still matches
 
 
+def test_keyword_leg_cuts_equal_scores_by_rank_then_id(scratch_url):
+    # same single term = same score; "z" mentions it more (higher rank), "a".."e" tie on rank (inserted backwards)
+    with psycopg.connect(scratch_url) as conn:
+        for i, id_ in enumerate("edzcba"):
+            text = "okapi okapi okapi" if id_ == "z" else "okapi"
+            conn.execute(
+                "INSERT INTO chunks SELECT %s, doc_id, collection, %s, page, %s, embedding, to_tsvector(%s::regconfig, %s)"
+                " FROM chunks WHERE collection = 'c' AND ord = 0 LIMIT 1",
+                (id_, i + 1, text, FTS_CONFIG, text),
+            )
+        rows = conn.execute(
+            _FTS, {"fts": FTS_CONFIG, "text": "okapi", "coll": ["c"], "n": 3}
+        ).fetchall()
+    assert [r[0] for r in rows] == ["z", "a", "b"]
+
+
 def test_keyword_leg_skips_common_terms_unless_all_common(scratch_url):
     sql = _fts_sql(
         3

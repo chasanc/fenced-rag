@@ -75,7 +75,8 @@ ORDER BY c.sim DESC
 # literal ('' and \\ doubled), so user syntax ("quotes", -negation, &|!) is never parsed as tsquery operators.
 # No lexemes -> no rows, no error. ts_rank_cd has no IDF, so chunks are ranked by the summed IDF weight
 # ln((N+1)/(df+1)) of the terms they contain (ts_rank_cd only breaks ties): a rare term beats any number of
-# common ones. Cost is bounded on a huge corpus: N is the planner estimate (pg_class.reltuples over ALL
+# common ones. ts_rank_cd reads every matched tsvector, so it runs only for chunks whose score can still reach
+# the top n (ties included), and text/title are fetched after the LIMIT. Cost is bounded on a huge corpus: N is the planner estimate (pg_class.reltuples over ALL
 # collections, no scan) and each df is counted only up to _DF_CAP rows. A term reaching the cap is "common" and
 # does not generate candidates (aggregating every chunk of a filler word is what times out), unless every term is
 # common, in which case all are used so something is returned.
@@ -98,17 +99,24 @@ WITH terms AS (
          LATERAL (SELECT count(*) AS df
                   FROM (SELECT 1 FROM chunks
                         WHERE collection = ANY(%(coll)s) AND tsv @@ t.tq LIMIT {int(cap)}) s) d
+), hits AS MATERIALIZED (
+    SELECT ch.id, sum(weighted.w) AS score
+    FROM chunks ch JOIN weighted ON ch.tsv @@ weighted.tq
+    WHERE ch.collection = ANY(%(coll)s)
+      AND (NOT weighted.common OR NOT EXISTS (SELECT 1 FROM weighted w2 WHERE NOT w2.common))
+    GROUP BY ch.id
+), cand AS (
+    SELECT id, score FROM hits ORDER BY score DESC FETCH FIRST %(n)s ROWS WITH TIES
+), top AS (
+    SELECT ch.id, cand.score, sum(ts_rank_cd(ch.tsv, weighted.tq)) AS rank
+    FROM cand JOIN chunks ch ON ch.id = cand.id JOIN weighted ON ch.tsv @@ weighted.tq
+    WHERE (NOT weighted.common OR NOT EXISTS (SELECT 1 FROM weighted w2 WHERE NOT w2.common))
+    GROUP BY ch.id, cand.score
+    ORDER BY cand.score DESC, rank DESC, ch.id LIMIT %(n)s
 )
-SELECT c.id, c.doc_id, d.title, c.page, c.text, NULL::float8
-FROM (SELECT ch.id, ch.doc_id, ch.page, ch.text,
-             sum(weighted.w) AS score, sum(ts_rank_cd(ch.tsv, weighted.tq)) AS rank
-      FROM chunks ch JOIN weighted ON ch.tsv @@ weighted.tq
-      WHERE ch.collection = ANY(%(coll)s)
-        AND (NOT weighted.common OR NOT EXISTS (SELECT 1 FROM weighted w2 WHERE NOT w2.common))
-      GROUP BY ch.id, ch.doc_id, ch.page, ch.text
-      ORDER BY score DESC, rank DESC LIMIT %(n)s) c
-JOIN documents d ON d.id = c.doc_id
-ORDER BY c.score DESC, c.rank DESC
+SELECT ch.id, ch.doc_id, d.title, ch.page, ch.text, NULL::float8
+FROM top c JOIN chunks ch ON ch.id = c.id JOIN documents d ON d.id = ch.doc_id
+ORDER BY c.score DESC, c.rank DESC, c.id
 """
 
 
