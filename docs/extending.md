@@ -6,7 +6,10 @@ A collection is the first folder under `sources/`. Create `sources/legal/`, put 
 `make ingest`: the collection row is created for you. Anonymous callers still see only
 `PUBLIC_COLLECTIONS` (comma separated, default `public`); add the name there to make the tier public.
 A signed-in admin can pick any collection in the chat. Files directly in `sources/` go to `default`.
-A collection name must match `[a-z0-9][a-z0-9_-]*`.
+A collection name must match `[a-z0-9][a-z0-9_-]*`; the folder name is lowercased and other characters
+are replaced to fit. Ingest aborts before writing any document if two folders end up with the same name, or if
+a folder such as `_public` or `Public!` would become a public collection. It reads `PUBLIC_COLLECTIONS` from
+its own environment, so give it the same value as the API.
 
 To test the fence, put a made-up fact only in the new tier and add it to `evals/canaries.yml`
 with `must_refuse_for_tiers`; `make eval` then fails on a leak.

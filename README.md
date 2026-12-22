@@ -57,6 +57,8 @@ Ingest refuses to run when `sources/` is missing or empty, or when it would remo
 indexed documents (a wrong path or an unmounted folder would otherwise wipe the index). If you deleted that
 many files on purpose, run it with the flag: `cd backend && uv run --env-file ../.env python -m app.ingest.run --prune`
 (`make ingest` has no way to pass it).
+It also refuses folder names that would merge two tiers or turn one public
+([details](docs/extending.md#add-a-tier-collection)).
 
 Upgrading from before the document-title change or the `injection` refusal reason: rebuild the
 database once (the schema version is now 3 and the backend refuses to start on an older one). Local stack:

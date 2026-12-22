@@ -7,6 +7,7 @@ import pytest
 
 from app.db import SCHEMA_VERSION
 from app.ingest.run import (
+    check_folders,
     collection_of,
     diff,
     display_name_of,
@@ -33,6 +34,44 @@ def test_collection_from_first_folder():
         collection_of(Path("_Archive/a.md")) == "archive"
     )  # leading "_" violates the CHECK
     assert collection_of(Path("___/a.md")) == "default"
+
+
+@pytest.mark.parametrize(
+    "public, folders, message",
+    [
+        ("public", ["hr", "HR!"], "both map to collection 'hr'"),
+        ("public", ["x" * 63 + "a", "x" * 63 + "b"], "both map to collection"),
+        ("public", ["_public"], "public collection 'public'"),
+        ("public", [".public"], "public collection 'public'"),
+        ("public", ["Public!"], "public collection 'public'"),
+        ("public,default", ["!!!"], "public collection 'default'"),
+        ("public,*", ["hr"], "must be the whole value"),
+        ("*", ["a b", "a-b"], "both map to collection 'a-b'"),
+    ],
+)
+def test_run_aborts_before_any_write_on_unsafe_folder_names(
+    tmp_path, monkeypatch, public, folders, message
+):
+    monkeypatch.setenv("PUBLIC_COLLECTIONS", public)
+    for name in folders:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "a.md").write_text("x")
+    conn = _Conn({"gone.md": "1"})
+    with pytest.raises(SystemExit, match=message):
+        run(conn, None, tmp_path, prune=True)
+    assert conn.deleted == []
+
+
+@pytest.mark.parametrize(
+    "public, folders",
+    [
+        ("public", ["Public", "My Docs!", "_Archive", "!!!"]),
+        ("*", ["_public", "Public!x"]),
+    ],
+)
+def test_check_folders_accepts_safe_names(monkeypatch, public, folders):
+    monkeypatch.setenv("PUBLIC_COLLECTIONS", public)
+    check_folders({f: Path(f) / "a.md" for f in folders})
 
 
 def test_display_name_is_original_folder_truncated():
@@ -67,12 +106,16 @@ def test_diff_classifies_new_changed_unchanged_removed():
 
 
 class _Conn:
-    """Stub connection: only the documents listing; fails the test on any other SQL."""
+    """Stub connection: documents listing and removal; fails the test on any other SQL."""
 
     def __init__(self, stored):
         self.stored = stored
+        self.deleted: list[str] = []
 
     def execute(self, sql, *a):
+        if sql.startswith("DELETE FROM documents"):
+            self.deleted += a[0][0]
+            return None
         assert sql.startswith("SELECT path"), sql
         return type("R", (), {"fetchall": lambda s: list(self.stored.items())})()
 
@@ -92,7 +135,7 @@ def test_run_aborts_when_most_documents_would_be_removed(tmp_path):
         run(_Conn(stored), None, tmp_path)
 
 
-def test_run_stops_after_current_file_on_ctrl_c_and_skips_removal(
+def test_run_removes_first_and_stops_after_current_file_on_ctrl_c(
     tmp_path, monkeypatch
 ):
     for name in ("a.md", "b.md", "s1.md", "s2.md"):
@@ -102,17 +145,19 @@ def test_run_stops_after_current_file_on_ctrl_c_and_skips_removal(
         "s1.md": sha,
         "s2.md": sha,
         "gone.md": "1",
-    }  # _Conn fails the test on a DELETE
+    }
+    conn = _Conn(stored)
     ingested = []
 
-    def fake_ingest(conn, embedder, root, rel, sha):
+    def fake_ingest(_, embedder, root, rel, sha):
+        assert conn.deleted == ["gone.md"]  # removed before anything is embedded
         ingested.append(rel.name)
         os.kill(os.getpid(), signal.SIGINT)  # handler only sets the flag
         return 1
 
     monkeypatch.setattr("app.ingest.run.ingest_file", fake_ingest)
     before = signal.getsignal(signal.SIGINT)
-    summary = run(_Conn(stored), None, tmp_path)
+    summary = run(conn, None, tmp_path)
     assert ingested == ["a.md"]
     assert summary.startswith("interrupted after 1 of 2 files; ")
     assert signal.getsignal(signal.SIGINT) is before

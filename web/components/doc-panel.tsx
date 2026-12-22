@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { HttpError, describeError, getJson, type DocInfo, type ViewTarget } from "@/lib/api";
+import { HttpError, describeError, type ViewTarget } from "@/lib/api";
 import { markHtml } from "@/lib/highlight";
 
 // pdf.js needs the browser, so the PDF viewer is never rendered on the server.
@@ -11,17 +11,6 @@ const PdfView = dynamic(() => import("./pdf-view"), {
   ssr: false,
   loading: () => <p className="p-4 text-sm text-muted-foreground">Loading PDF...</p>,
 });
-
-let formats: Promise<Map<string, string>> | null = null;
-function docFormat(id: string): Promise<string | undefined> {
-  formats ??= getJson<DocInfo[]>("/api/documents")
-    .then((l) => new Map(l.map((d) => [d.doc_id, d.format])))
-    .catch((e) => {
-      formats = null; // retry on the next open
-      throw e;
-    });
-  return formats.then((m) => m.get(id));
-}
 
 type State = { id: string; kind: "pdf" | "html" | "error"; html?: string; error?: string };
 
@@ -45,11 +34,16 @@ export function DocPanel({ target }: { target: ViewTarget | null }) {
     const ac = new AbortController();
     (async () => {
       try {
-        const format = await docFormat(id);
-        if (format === undefined) throw new HttpError(404, null);
-        if (format === "pdf") return setState({ id, kind: "pdf" });
-        const r = await fetch(`/api/documents/${id}/html`, { signal: ac.signal });
-        if (!r.ok) throw new HttpError(r.status, Number(r.headers.get("Retry-After")) || null);
+        const get = async (url: string) => {
+          const r = await fetch(url, { signal: ac.signal });
+          if (!r.ok) throw new HttpError(r.status, Number(r.headers.get("Retry-After")) || null);
+          return r;
+        };
+        // The file route tells the format and lets an admin session open any tier; the list route does not.
+        const file = await get(`/api/documents/${id}`);
+        await file.body?.cancel(); // only the headers are needed
+        if (file.headers.get("Content-Type") === "application/pdf") return setState({ id, kind: "pdf" });
+        const r = await get(`/api/documents/${id}/html`);
         setState({ id, kind: "html", html: await r.text() });
       } catch (e) {
         if (!ac.signal.aborted) setState({ id, kind: "error", error: describeError(e) });

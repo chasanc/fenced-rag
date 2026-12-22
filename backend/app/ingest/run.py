@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+from app.access import public_setting
 from app.db import FTS_CONFIG, connect, init_schema
 from app.ingest.chunk import chunk
 from app.ingest.embed import load_embedder
@@ -44,6 +45,29 @@ def collection_of(rel: Path) -> str:
     # The CHECK needs a leading [a-z0-9], so leading "_" and "-" go too ("_Archive" -> "archive").
     slug = re.sub(r"[^a-z0-9_-]+", "-", rel.parts[0].lower()).strip("-").lstrip("_-")
     return slug[:63] or "default"
+
+
+def check_folders(files: dict[str, Path]) -> None:
+    """Abort when slugging would merge two folders, or turn a folder into a public collection."""
+    try:
+        public = public_setting()
+    except ValueError as e:
+        raise SystemExit(f"ingest aborted: {e}") from None
+    folders: dict[str, str] = {}  # collection -> the folder it came from
+    for rel in files.values():
+        if len(rel.parts) < 2:
+            continue
+        folder, coll = rel.parts[0], collection_of(rel)
+        if (other := folders.setdefault(coll, folder)) != folder:
+            raise SystemExit(
+                f"ingest aborted: folders {other!r} and {folder!r} both map to collection {coll!r}; "
+                "rename one"
+            )
+        if coll in public and folder.lower() != coll:
+            raise SystemExit(
+                f"ingest aborted: folder {folder!r} maps to the public collection {coll!r}; "
+                "rename it"
+            )
 
 
 def display_name_of(rel: Path) -> str:
@@ -148,6 +172,7 @@ def run(conn, embedder, root: Path, prune: bool = False) -> str:
     files = scan(root)
     if not files:
         raise SystemExit(f"ingest aborted: no supported files under {root}")
+    check_folders(files)
     found = {k: file_sha(root / rel) for k, rel in files.items()}
     stored = dict(conn.execute("SELECT path, sha256 FROM documents").fetchall())
     new, changed, same, removed = diff(found, stored)
@@ -161,6 +186,11 @@ def run(conn, embedder, root: Path, prune: bool = False) -> str:
         f"{len(same)} unchanged (skipped), {len(removed)} to remove",
         file=sys.stderr,
     )
+    # Before any embedding: a file moved to a restricted folder must not stay readable at its old path.
+    if removed:
+        conn.execute(
+            "DELETE FROM documents WHERE path = ANY(%s)", (removed,)
+        )  # chunks cascade
     chunks = failed = 0
     todo = new + changed
     start = time.monotonic()
@@ -208,12 +238,8 @@ def run(conn, embedder, root: Path, prune: bool = False) -> str:
         f"added {len(new)}, updated {len(changed)}, removed {len(removed)}, "
         f"skipped {len(same)}, failed {failed}; {chunks} chunks written"
     )
-    if stop:  # skip the removal; the next run does it
+    if stop:  # removals are already done; the next run embeds the remaining files
         return f"interrupted after {done} of {len(todo)} files; {summary}"
-    if removed:
-        conn.execute(
-            "DELETE FROM documents WHERE path = ANY(%s)", (removed,)
-        )  # chunks cascade
     return summary
 
 
